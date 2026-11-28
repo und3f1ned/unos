@@ -858,6 +858,11 @@ Open owner actions:
   Lima VM `unos-host`, System > Updates offered v0.1.4 to v0.1.2 and installed it in about a minute
   (`unos-update-<time>`, `update.result` success); its supervisor image holds libzstd1
   1.5.7+dfsg-1+deb13u1.
+- The tags job's `traefik:v3.7` had moved on to v3.7.20 (built 2026-11-23): its pin takes that
+  index, `sha256:8301d6f6...`, with the same six platforms, linux/riscv64 among them, no `VOLUME`
+  and the same `disk_bytes` (four times amd64's 55.4 MB of layers), so an installed Traefik is
+  offered the update (ADR-0408). `scripts/catalog-platforms.py tags` then reported no moved tag,
+  and a fresh-context review that read the registry again found nothing.
 - Both boards still run 8038359d's runtime, built on each by `scripts/dev/deploy.sh`; main differs
   from it in `supervisor/Dockerfile`, whose changed layer rebuilds the supervisor's layers at the
   next deploy.
