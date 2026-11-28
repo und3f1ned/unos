@@ -4879,6 +4879,15 @@ class TestBaseImages:
         assert len(bases("Dockerfile")) == 2 and len(set(bases("Dockerfile"))) == 1
         assert bases("Dockerfile.test") == bases("Dockerfile")[:1]
 
+    def test_the_supervisor_image_takes_debians_updates_over_its_bases_packages(self):
+        # The base's digest holds Debian's packages of its build day; a fix published since (libzstd1
+        # 1.5.7+dfsg-1+deb13u1, which failed v0.1.3's scan) comes only from an upgrade (ADR-0507).
+        stages = _stages((REPO_ROOT / "supervisor" / "Dockerfile").read_text())
+        for arch in TARGET_ARCHES:
+            first = _chain(stages, arch)[0]["run"]
+            runs = [instruction for instruction in first if instruction.startswith("RUN ")]
+            assert runs[0].startswith("RUN apt-get update && apt-get upgrade -y && apt-get install -y "), arch
+
 
 # The architectures of BuildKit's TARGETARCH that UNOS builds or pulls images for: those of a release
 # and 32-bit ARM's (linux/arm/v7), whose supervisor is built on the host (deploy.armv7-supervisor-build).
@@ -4952,15 +4961,16 @@ class TestArmv7Supervisor:
         assert PINNED_FROM.fullmatch(f"FROM {_chain(stages, 'arm')[0]['image']}")
 
     def test_the_other_architectures_run_the_instructions_of_the_one_stage_file(self):
-        """The image of amd64, arm64 and riscv64 is made by WORKDIR, the apt-get layer, the copy of
-        requirements.txt, the pip layer and the rest, in that order, as before the stages: no mount, no
-        copy from another stage, and the apt-get layer installs no build tool of the wheels."""
+        """The image of amd64, arm64 and riscv64 is made by WORKDIR, the apt-get layer (with its upgrade,
+        ADR-0507), the copy of requirements.txt, the pip layer and the rest, in that order, as before the
+        stages: no mount, no copy from another stage, and the apt-get layer installs no build tool of the
+        wheels."""
         for arch in ("amd64", "arm64", "riscv64"):
             runs = self._runs(arch)
             assert runs[:3] == [
                 "WORKDIR /app",
-                "RUN apt-get update && apt-get install -y --no-install-recommends btrfs-progs smartmontools gcc "
-                "python3-dev iproute2 ethtool procps systemd && rm -rf /var/lib/apt/lists/*",
+                "RUN apt-get update && apt-get upgrade -y && apt-get install -y --no-install-recommends btrfs-progs "
+                "smartmontools gcc python3-dev iproute2 ethtool procps systemd && rm -rf /var/lib/apt/lists/*",
                 "COPY requirements.txt .",
             ], arch
             assert _pip_layer(runs) == 3, arch
