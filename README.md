@@ -55,13 +55,19 @@ containers on top of the existing system: nothing is reflashed or replaced.
   e-mail, Telegram, webhooks, Discord and Slack, and a Prometheus endpoint.
 - **Backups**: encrypted configuration backups, and off-device copies with restic to a disk,
   S3, SFTP or a REST server, each checked by a test restore.
-- **Updates**: each release publishes its images for amd64, arm64 and riscv64 on GHCR;
-  `update.sh` installs the newest with a backup first and rolls back if it does not start.
+- **SD standby**: on a board whose system runs from its eMMC (the BPI-W3 and the BPI-F3), an SD
+  card keeps a copy of the system and boots it when the eMMC, or the pool that holds Docker's
+  data, fails. Apps marked critical are copied to the card and run from it when their pool
+  fails; the way back returns the card's changes to the pool or to the eMMC.
+- **Updates**: each release publishes its images for amd64, arm64 and riscv64 on GHCR. System >
+  Updates or `update.sh` installs the newest with a backup first and rolls back if it does not
+  answer; System > Updates also rolls back to the version before, and can install new releases
+  by itself.
 - The interface is in English and Russian, in a light or dark theme, and works on a phone.
 
 Built and waiting for a check on real hardware: UPS monitoring through NUT, bonds, VLANs and
-bridges, iSCSI targets, remote access over WireGuard, and installing updates from System >
-Updates. [feature-list.json](feature-list.json) tracks every feature and what it still needs.
+bridges, iSCSI targets, and remote access over WireGuard. [feature-list.json](feature-list.json)
+tracks every feature and what it still needs.
 
 ## Quick Start
 
