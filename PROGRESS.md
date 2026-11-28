@@ -332,7 +332,9 @@ the UGREEN firmware on its eMMC, until the owner set that right on 2026-11-15 (A
   administrator's passwords were rotated and live only in `dev.env` (ADR-0226).
 - Runs the release v0.1.4 since 2026-11-28 (ADR-0508): its checkout made a clean git checkout of
   8038359d (SD MiB 44.121), then `deploy/update.sh v0.1.4` pulled its images (6.730); check: OK,
-  also after a reboot. System > Updates installs releases there. Before it `main` 8038359d (the
+  also after a reboot. System > Updates installs releases there. Since that evening the `unos` unit
+  of `install.sh` starts and stops UNOS, as on the F3 (ADR-0509, SD MiB 0.461; check: OK after a
+  reboot). Before it `main` 8038359d (the
   dashboard's scroll bar room, ADR-0506) since 2026-11-25, deployed with
   `scripts/dev/deploy.sh all` (SD MiB 3.637 in all; check: OK); b7effb45 (4.426), 53d5dd65 (by steps,
   3.313), 568bd9c5 (3.285) and 5372d86c (3.004) before it that day. Before them the tree of `mvp.batch-24` 8df52c5d (v0.1.2's
@@ -860,7 +862,15 @@ Open owner actions:
   no image pulled or built since the boot.
 - `deploy.sh` keeps its use: a deploy of unreleased code makes a board a dev build again, which
   `update.sh` refuses until `git checkout -f` and the next release (ADR-0508, `deploy/AGENTS.md`).
-  The W3 still starts UNOS by the containers' restart policy, without a `unos` unit.
+  The W3 started UNOS by the containers' restart policy then, without a `unos` unit.
+
+### 2026-11-28: The W3 gets the unit of install.sh (ADR-0509)
+
+- At the owner's word, install.sh's own `check_compose_wait`, `generate_secrets` and
+  `create_systemd_service`, from the release's script in the W3's checkout without its `main`,
+  made `/etc/unos/secrets.env` and `unos.service`, the F3's unit line for line, and enabled and
+  started it; no container was recreated (SD MiB 0.461). After a reboot from the API the unit
+  started both containers (Result success), `check.sh` OK, Immich and Transmission ran.
 
 ### 2026-11-28: v0.1.4 released; v0.1.3's run stopped at its image scan (ADR-0507)
 
