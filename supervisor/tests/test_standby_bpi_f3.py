@@ -29,6 +29,7 @@ from tests.standby_fake import (
     CARD_UUID, F3_APPEND, F3_CMDLINE_THROUGH_CHOOSER, F3_EXTLINUX, F3_LOADER_DIR, F3_SD_SIZE, SETUP_BOOT_ID,
     StandbyFakeF3, install, stopped_at_each_step,
 )
+from tests.test_standby import an_hour_ago
 from tests.uboot_fake import SECTOR, Board, run
 
 F3 = profiles.BPI_F3
@@ -88,7 +89,7 @@ def label() -> bootscript.ExtlinuxLabel:
 def synced_once(fake: StandbyFakeF3) -> None:
     fake.armed_card()
     fake.files[STATE] = json.dumps({"card": {"model": "SC64G", "serial": "0x5c0a1f37", "size": F3_SD_SIZE},
-                                    "sync_time": "04:00", "armed_at": "2026-11-24T10:00:00Z", "counter_sector": 960,
+                                    "sync_time": "04:00", "armed_at": an_hour_ago(), "counter_sector": 960,
                                     "armed_boot_id": SETUP_BOOT_ID})
     fake.files["/proc/cmdline"] = F3_CMDLINE_THROUGH_CHOOSER
     service.refresh()

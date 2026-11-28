@@ -19,7 +19,7 @@ import platform
 import sqlite3
 import subprocess
 import threading
-from datetime import datetime, UTC
+from datetime import datetime, timedelta, UTC
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -89,10 +89,16 @@ def audit_log() -> list[dict]:
     return audit_entries(Path(audit_router.AUDIT_FILE))
 
 
+def an_hour_ago() -> str:
+    """An hour before the clock the code reads, a test's own if it set one: a fixed date grows old against the
+    real clock (standby_copy_old three days after it)."""
+    return (service.utc_now() - timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
 def armed(fake: StandbyFakeHost, *, generation_number: int | None = 1, through_chooser: bool = True) -> None:
     fake.armed_card()
     fake.files[STATE] = json.dumps({"card": {"model": "SC32G", "serial": "0x8f3a1b2c", "size": 31_914_983_424},
-                                    "sync_time": "04:00", "armed_at": "2026-11-23T10:00:00Z", "counter_sector": 32767,
+                                    "sync_time": "04:00", "armed_at": an_hour_ago(), "counter_sector": 32767,
                                     "armed_boot_id": SETUP_BOOT_ID})
     if generation_number is not None:
         fake.with_generation(generation_number)
@@ -106,9 +112,10 @@ def synced_once(fake: StandbyFakeHost) -> None:
     armed(fake, generation_number=None)
     generation.sync(force=True)
     stored = json.loads(fake.files[STATE])
-    stored["last_sync"] = {"at": "2026-11-23T10:01:00Z", "trigger": "setup", "result": "wrote", "mib": 1.0,
+    complete = an_hour_ago()
+    stored["last_sync"] = {"at": complete, "trigger": "setup", "result": "wrote", "mib": 1.0,
                            "parts": ["system"], "generation": 1, "error": None}
-    stored["last_complete_at"] = "2026-11-23T10:01:00Z"
+    stored["last_complete_at"] = complete
     fake.files[STATE] = json.dumps(stored)
     service.refresh()
     fake.changes.clear()
@@ -728,11 +735,11 @@ class TestTheFirstDeviceCheck:
         assert triggers == ["start"]
 
     async def test_a_failed_daily_sync_waits_for_the_next_day(self, fake, monkeypatch):
+        monkeypatch.setattr(service, "utc_now", lambda: datetime(2026, 11, 24, 4, 0, 30, tzinfo=UTC))
         synced_once(fake)
         service._state.start_synced = True
         fake.compare["system"] = [">f.st...... etc/hostname"]
         fake.copy_status["system"] = 24
-        monkeypatch.setattr(service, "utc_now", lambda: datetime(2026, 11, 24, 4, 0, 30, tzinfo=UTC))
         triggers = recorded_syncs(monkeypatch)
         await service._due_syncs()
         await service._due_syncs()
@@ -945,6 +952,7 @@ class TestTheSchedule:
         assert service.last_sync()["result"] == "unchanged"
 
     async def test_daily_at_its_time_on_the_hosts_clock_once(self, fake, monkeypatch):
+        monkeypatch.setattr(service, "utc_now", lambda: datetime(2026, 11, 24, 3, 59, tzinfo=UTC))
         synced_once(fake)
         service._state.start_synced = True
         ran = []
@@ -954,7 +962,6 @@ class TestTheSchedule:
             return None, {}
 
         monkeypatch.setattr(service, "_run_sync", run_sync)
-        monkeypatch.setattr(service, "utc_now", lambda: datetime(2026, 11, 24, 3, 59, tzinfo=UTC))
         await service._due_syncs()
         assert ran == []
         monkeypatch.setattr(service, "utc_now", lambda: datetime(2026, 11, 24, 4, 0, 30, tzinfo=UTC))
