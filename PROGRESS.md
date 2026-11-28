@@ -838,6 +838,30 @@ Open owner actions:
 
 ## Log
 
+### 2026-11-28: v0.1.4 released; v0.1.3's run stopped at its image scan (ADR-0507)
+
+- Before the tag, `make check` failed on main f4469c48 in the standby tests: their set-up times,
+  fixed at 2026-11-23 and 24, had grown three days old against the real clock, so each test that
+  read it found `standby_copy_old` besides what it expected. They are now an hour before the clock
+  the code reads (a18602b7). The README names the SD standby and System > Updates (ddc399af).
+- v0.1.3, tagged on a18602b7 after its CI passed: `release.yml` stopped at the scan of the riscv64
+  supervisor image, before any push, for libzstd1 1.5.7+dfsg-1 of the pinned base
+  (CVE-2026-124851, HIGH), fixed in trixie-security's deb13u1 for all three architectures. Its tag
+  stays, with no release and no images (`docs/maintenance.md`).
+- Fixed (ADR-0507, 9a71ef31): the system stage of `supervisor/Dockerfile` runs `apt-get upgrade`
+  before its installs, checked for each architecture by a test that failed first. `make check`
+  12125 passed, CI passed, and the Audit workflow's Image vulnerabilities job passed on both images;
+  its Catalog image tags job failed: `traefik:v3.7` names a new digest.
+- v0.1.4, tagged on 9a71ef31: the run took 12.5 minutes (the riscv64 wheels' key unchanged) and
+  published the GitHub release, Latest, with `unos-supervisor` and `unos-webui` 0.1.4 for
+  linux/amd64, linux/arm64 and linux/riscv64 on GHCR, which pull without credentials. On the arm64
+  Lima VM `unos-host`, System > Updates offered v0.1.4 to v0.1.2 and installed it in about a minute
+  (`unos-update-<time>`, `update.result` success); its supervisor image holds libzstd1
+  1.5.7+dfsg-1+deb13u1.
+- Both boards still run 8038359d's runtime, built on each by `scripts/dev/deploy.sh`; main differs
+  from it in `supervisor/Dockerfile`, whose changed layer rebuilds the supervisor's layers at the
+  next deploy.
+
 ### 2026-11-25: The dashboard's three columns pass after their review (webui.dashboard-three-columns, ADR-0506)
 
 - The fresh-context review that the second pass (ADR-0484) left out found no blocking problem; fixed:
