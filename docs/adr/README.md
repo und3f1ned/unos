@@ -551,6 +551,7 @@ and this index, and `make check-fast` runs it.
 | [0477](0477-the-dev-scripts-share-one-ssh-connection-per-device-through-a-private-socket.md) | The dev scripts share one SSH connection per device, through a private socket that ssh.sh --close stops | accepted | 2026-11-23 |
 | [0485](0485-the-balance-check-pauses-its-balance-right-after-its-start-and-the-offsite-check-needs-a-pool-off-the-system-disk.md) | The balance check pauses its balance right after its start, and the offsite check needs a pool off the system disk | accepted | 2026-11-23 |
 | [0486](0486-docker-and-containerd-keep-their-data-on-a-pool-and-only-the-sd-standby-runs-them-from-its-card.md) | Docker and containerd keep their data on a pool, never on the system disk, and only the SD standby runs them from its card | accepted | 2026-11-23 |
+| [0508](0508-both-boards-run-a-release-from-a-git-checkout-that-update-sh-moves.md) | Both boards run a release from a git checkout that update.sh moves | accepted | 2026-11-28 |
 
 ## Testing
 

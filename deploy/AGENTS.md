@@ -86,8 +86,12 @@ write counts; its SD card holds the SD standby, changed only through its API (AD
 - A linked worktree without a `dev.env` of its own uses the main checkout's (`scripts/dev/env.sh`),
   and `tmp/dev/` is the main checkout's too (ADR-0223). Never create or fill in another `dev.env`:
   its passwords are the owner's (ADR-0212, ADR-0024).
-- Deploys use `scripts/dev/deploy.sh` (ADR-0223). The device's checkout is synced file by file and
-  is not a git workspace, so `update.sh`, commits and pushes have no place there. Builds, `up` and
+- Both boards run a release (ADR-0508): their `/opt/unos` is a git checkout of GitHub's
+  repository at its tag, which System > Updates and `update.sh` move; commits and pushes have no
+  place there. Deploys of unreleased code use `scripts/dev/deploy.sh` (ADR-0223), which syncs the
+  working tree file by file and builds both images on the board: the board is then a dev build,
+  whose changed checkout `update.sh` refuses, until `git checkout -f` of the commit it names and
+  `update.sh` to the next release. Builds, `up` and
   `rollback` run when the owner asks for a deploy; `status`, `sync --dry-run` and `backup` only
   read the device. `backup`, also the first step of `up`, copies the device's fstab, smb.conf and
   data volume into the git-ignored `tmp/dev/backup` and keeps the newest 3 (directories 700, files

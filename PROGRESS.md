@@ -55,8 +55,10 @@ significant step. Features and their state live in `feature-list.json`, decision
   account. `main` is 7827340 and its tree runs on the dev device.
 - On 2026-11-13 (Log), merged by the owner on 2026-11-15 as #81 (e80e2d5): UNOS for the Banana Pi
   BPI-F3 (SpacemiT K1, riscv64), ADR-0370, ADR-0372 and ADR-0373. The owner's BPI-F3
-  runs `main` 8038359d (the dashboard's scroll bar room, ADR-0506) since 2026-11-25 (SD MiB 3.746
-  in all; check: OK); b7effb45 (3.945), 53d5dd65 (3.426) and 568bd9c5 (3.883) before it that day.
+  runs the release v0.1.4 since 2026-11-28 (ADR-0508): its checkout made a clean git checkout of
+  8038359d (SD MiB 41.656), then `deploy/update.sh v0.1.4` pulled its riscv64 images and built
+  nothing (7.223); check: OK, also after a reboot. Before it `main` 8038359d (the dashboard's scroll
+  bar room, ADR-0506) since 2026-11-25 (SD MiB 3.746 in all; check: OK); b7effb45 (3.945), 53d5dd65 (3.426) and 568bd9c5 (3.883) before it that day.
   Before them the tree of `mvp.batch-24`
   8df52c5d (v0.1.2's tree with the way back from the standby) since 2026-11-24 (SD MiB 3.898 in all;
   check: OK). Before that a234cfce (SD MiB 7.250 in all). Before
@@ -328,7 +330,10 @@ the UGREEN firmware on its eMMC, until the owner set that right on 2026-11-15 (A
   `root-on-pool.conf`); the eMMC's root uses 3.1 GiB of 29.
 - SSH by key only, root by the workstation's key `~/.ssh/unos_dev_ed25519`; root's and the UNOS
   administrator's passwords were rotated and live only in `dev.env` (ADR-0226).
-- Runs `main` 8038359d (the dashboard's scroll bar room, ADR-0506) since 2026-11-25, deployed with
+- Runs the release v0.1.4 since 2026-11-28 (ADR-0508): its checkout made a clean git checkout of
+  8038359d (SD MiB 44.121), then `deploy/update.sh v0.1.4` pulled its images (6.730); check: OK,
+  also after a reboot. System > Updates installs releases there. Before it `main` 8038359d (the
+  dashboard's scroll bar room, ADR-0506) since 2026-11-25, deployed with
   `scripts/dev/deploy.sh all` (SD MiB 3.637 in all; check: OK); b7effb45 (4.426), 53d5dd65 (by steps,
   3.313), 568bd9c5 (3.285) and 5372d86c (3.004) before it that day. Before them the tree of `mvp.batch-24` 8df52c5d (v0.1.2's
   tree with the way back from the standby) since 2026-11-24, deployed with `scripts/dev/deploy.sh all`
@@ -837,6 +842,25 @@ Open owner actions:
     GB on the eMMC).
 
 ## Log
+
+### 2026-11-28: Both boards run the release v0.1.4 (ADR-0508)
+
+- At the owner's word ("Yes, switch them"), each board's `/opt/unos`, synced by `deploy.sh` and no
+  git workspace of GitHub's repository, became one with no file changed: its origin set to
+  `https://github.com/und3f1ned/unos.git`, the commit it ran (8038359d) fetched and checked out with
+  `git checkout -f`, `git status` empty (SD MiB 44.121 on the W3, 41.656 on the F3). Then
+  `deploy/update.sh v0.1.4`: the images from GHCR, the backup in `/var/lib/unos/backups`, the images
+  that ran tagged `:previous`, the restart and the health check (SD MiB 6.730 and 7.223; the F3's
+  riscv64 images pulled, nothing built). Both boards' backups by `deploy.sh backup` came first.
+- On both: `/updates/current` v0.1.4, `UNOS_RELEASE=v0.1.4` in the supervisor, `/updates/progress`
+  `install_unavailable` null, so System > Updates installs releases there; `check.sh` OK (on the F3
+  a first run a minute after the restart reported problems, the next OK); the apps ran on (Immich
+  and Transmission on the W3; Frigate, Home Assistant, k1det and Mosquitto on the F3). After a
+  reboot from the API (UNOS healthy 71 s after the W3 answered SSH again, 62 s on the F3), the same, with
+  no image pulled or built since the boot.
+- `deploy.sh` keeps its use: a deploy of unreleased code makes a board a dev build again, which
+  `update.sh` refuses until `git checkout -f` and the next release (ADR-0508, `deploy/AGENTS.md`).
+  The W3 still starts UNOS by the containers' restart policy, without a `unos` unit.
 
 ### 2026-11-28: v0.1.4 released; v0.1.3's run stopped at its image scan (ADR-0507)
 
