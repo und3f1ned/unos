@@ -185,6 +185,7 @@ and this index, and `make check-fast` runs it.
 | [0502](0502-a-power-mode-that-hdparm-reads-without-the-disks-ata-status-is-asked-again-with-smartctl.md) | A power mode that hdparm reads without the disk's ATA status is asked again with smartctl | accepted | 2026-11-25 |
 | [0504](0504-a-pool-mounted-at-the-start-is-mounted-only-when-the-hosts-mounts-show-it.md) | A pool mounted at the start is mounted only when the host's mounts show it | accepted | 2026-11-25 |
 | [0505](0505-a-pool-held-by-its-earlier-mount-is-freed-by-stopping-its-containers-before-the-mount.md) | A pool held by its earlier mount is freed by stopping its containers before the Mount | accepted | 2026-11-25 |
+| [0510](0510-on-a-spacemit-k1-a-reboot-is-a-power-cycle-that-the-pmics-clock-ends-so-that-a-hung-nvme-drive-comes-back.md) | On a SpacemiT K1 a reboot is a power cycle that the PMIC's clock ends, so that a hung NVMe drive comes back | accepted | 2026-12-02 |
 
 ## Shares
 

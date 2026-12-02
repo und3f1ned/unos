@@ -12,6 +12,11 @@ features (SMB access per user and per share, volumes, copy and move in the file
 manager, encrypted backup uploads, health checks, CI checks).
 
 ### Added
+- **A reboot of a SpacemiT K1 is a power cycle**: `install.sh` adds a hook of systemd-shutdown that,
+  at a reboot, sets an alarm of the PMIC's clock two minutes ahead and powers the board off, so
+  that an NVMe drive that hung at a warm reboot gets its power back; without that clock, or when
+  the kernel does not take the alarm, the reboot stays a warm one. `uninstall.sh` keeps the hook
+  and names it (ADR-0510).
 - **A pool held by its earlier mount**: when a pool's disk went away and came back while an app used
   it, the pool's card names the containers that still hold the old disk, and **Mount…** stops them,
   mounts the pool and starts them again; Mount had failed with "fsconfig() failed: File exists"

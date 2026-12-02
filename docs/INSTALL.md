@@ -141,6 +141,23 @@ ADR-0456).
   did not come back ("Device not ready; aborting initialisation, CSTS=0x0"),
   even after 30 seconds without power, since the K1's PCIe driver does not
   switch the slot's power, while it worked in a USB enclosure.
+- **A reboot is a power cycle.** A warm reboot keeps the M.2 slot powered, and
+  the K1 can neither reset the slot nor switch its power, so an NVMe drive
+  that hangs at the next boot ("QID 0 timeout, disable controller", then
+  "probe with driver nvme failed") stays without its pool, and Docker with
+  it, until the power goes. `install.sh` adds the hook
+  `/usr/lib/systemd/system-shutdown/unos-k1-power-cycle.shutdown` (ADR-0510):
+  at a reboot, once the services have stopped and the disks are unmounted, it
+  sets an alarm of the PMIC's clock 120 seconds ahead and powers the board
+  off, and the alarm powers it on again, so a reboot takes two minutes longer.
+  Where the kernel names no PMIC clock `spacemit-pmic-rtc` (the mainline
+  kernel, for instance), or does not take the alarm, the reboot stays a warm
+  one: the board powers off only with an alarm set. If the board ever stays
+  off after a reboot, plug its power in again. Reboots that bypass systemd
+  stay warm: a kernel panic, the hardware watchdog, `reboot -ff`. `update.sh`
+  does not write the hook: on a host installed before it, write it as
+  [Step 2 of the manual installation](#step-2-install-docker) says. A drive
+  that still hangs after a reboot is replaced, as the P300 above.
 - **Apps.** Most images of the App Store publish no RISCV64 build, and their
   installation fails when Docker pulls them.
 - **Temperature.** The dashboard shows the CPU's first cluster
@@ -414,8 +431,10 @@ sudo systemctl enable --now docker
 On a SpacemiT K1 (Banana Pi BPI-F3) that uses an NVMe drive, also set up what
 `configure_spacemit_k1` of `deploy/install.sh` writes: the script
 `/usr/local/sbin/unos-k1-nvme` and the udev rule
-`/etc/udev/rules.d/60-unos-k1-nvme.rules`, then run its `udevadm` commands
-(see [Banana Pi BPI-F3](#banana-pi-bpi-f3-spacemit-k1-riscv64)).
+`/etc/udev/rules.d/60-unos-k1-nvme.rules`, then run its `udevadm` commands,
+and the shutdown hook
+`/usr/lib/systemd/system-shutdown/unos-k1-power-cycle.shutdown` (mode 755;
+see [Banana Pi BPI-F3](#banana-pi-bpi-f3-spacemit-k1-riscv64)).
 
 ### Step 3: Clone UNOS
 

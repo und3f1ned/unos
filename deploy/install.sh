@@ -293,8 +293,14 @@ require_elsewhere_webui_image() {
 # controller's APST setting only after it has identified the drive. udev applies
 # the rule to the drives there are now. It touches the power saving of NVMe
 # drives only: SATA and USB disks keep theirs, every pool keeps TRIM and
-# fstrim.timer stays as it is (ADR-0370, ADR-0429). Elsewhere this does nothing.
-# uninstall.sh keeps the rule: the pools stay.
+# fstrim.timer stays as it is (ADR-0370, ADR-0429).
+# A warm reboot keeps the M.2 slot powered, and the K1 can neither reset nor
+# power the slot, so an NVMe controller that hung at a reboot ("QID 0 timeout,
+# disable controller", then "probe with driver nvme failed") stays hung until
+# the power goes: a hook of systemd-shutdown makes each reboot a power-off with
+# an alarm of the PMIC's clock, which powers the board on again (ADR-0510).
+# Elsewhere this does nothing. uninstall.sh keeps the rule and the hook: the
+# pools stay.
 configure_spacemit_k1() {
     is_spacemit_k1 || return 0
     log_info "Configuring NVMe for the SpacemiT K1..."
@@ -330,7 +336,79 @@ EOF
     udevadm trigger --action=change --subsystem-match=pci --attr-match=class=0x010802
     udevadm trigger --action=change --subsystem-match=block --sysname-match='nvme*'
 
+    # systemd-shutdown reads its hooks from this folder only.
+    mkdir -p /usr/lib/systemd/system-shutdown
+    cat > /usr/lib/systemd/system-shutdown/unos-k1-power-cycle.shutdown << 'EOF'
+#!/bin/sh
+# UNOS (install.sh): on this SpacemiT K1 a reboot powers the board off, and an
+# alarm of its PMIC's clock powers it on again (ADR-0510): a warm reboot keeps
+# the M.2 slot powered, so an NVMe drive that hung stays hung. systemd-shutdown
+# runs this with the action as the argument, beside the other hooks of its
+# folder, once the services have stopped and the file systems are unmounted or
+# read-only. Without the PMIC's clock (another kernel names it otherwise), or
+# when the kernel does not take the alarm, the reboot stays a reboot: the board
+# powers off only with an alarm set.
+# The seconds from the alarm's write to the alarm: the kernel's shutdown of the
+# devices runs in them, and an NVMe drive that stops answering then holds it up
+# for about 65 seconds (its driver's admin timeout of 60 and the 5 of its
+# shutdown); an alarm that passes before the power is off leaves the board off.
+margin=120
+[ "$1" = reboot ] || exit 0
+tr '\0' '\n' 2> /dev/null < /proc/device-tree/compatible | grep -qxE 'spacemit,k1(-x)?' || exit 0
+rtc=
+for clock in /sys/class/rtc/rtc*; do
+    case $(cat "$clock/name" 2> /dev/null) in
+        "spacemit-pmic-rtc "*) rtc=$clock; break ;;
+    esac
+done
+[ -n "$rtc" ] || exit 0
+# Whether another hook still runs: the hooks are children of one process, this
+# script's parent, which reaps them one by one, so a hook that has ended may
+# stay listed as a zombie (state Z) until then. A kernel that does not list
+# children lists none.
+others() {
+    pids=
+    read -r pids 2> /dev/null < "/proc/$PPID/task/$PPID/children"
+    for pid in $pids; do
+        [ "$pid" = "$$" ] && continue
+        stat=
+        read -r stat 2> /dev/null < "/proc/$pid/stat"
+        case ${stat##*") "} in
+            '' | 'Z '*) ;;
+            *) return 0 ;;
+        esac
+    done
+    return 1
+}
+# mdadm.shutdown, say, waits until the md arrays are clean: up to 30 seconds.
+waited=0
+while [ "$waited" -lt 30 ] && others; do
+    sleep 1
+    waited=$((waited + 1))
+done
+# What is left to write goes before the alarm: a sync that hangs on a disk
+# leaves the reboot to systemd-shutdown, without an alarm.
+sync
+# The alarm in the clock's own seconds. 0 first: the kernel refuses a new alarm
+# while one is set.
+now=$(cat "$rtc/since_epoch" 2> /dev/null)
+case $now in
+    '' | *[!0-9]*) exit 0 ;;
+esac
+alarm=$((now + margin))
+{ echo 0 > "$rtc/wakealarm" && echo "$alarm" > "$rtc/wakealarm"; } 2> /dev/null || exit 0
+if [ "$(cat "$rtc/wakealarm" 2> /dev/null)" = "$alarm" ]; then
+    # Twice --force: reboot(2) at once, without the service manager.
+    systemctl poweroff --force --force
+fi
+# The board is still on: the reboot goes on, without the alarm.
+echo 0 2> /dev/null > "$rtc/wakealarm"
+exit 0
+EOF
+    chmod 755 /usr/lib/systemd/system-shutdown/unos-k1-power-cycle.shutdown
+
     log_success "SpacemiT K1: NVMe power saving off whenever an NVMe drive appears"
+    log_success "SpacemiT K1: a reboot powers the board off and its PMIC's clock powers it on again two minutes later"
 }
 
 # Create UNOS user and directories
