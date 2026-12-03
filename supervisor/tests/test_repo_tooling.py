@@ -447,10 +447,10 @@ RUFF_BUGS = {
 
 
 def test_ruff_finds_bugs_beyond_pyflakes(tmp_path):
-    # make lint runs ruff over the supervisor and the repository's tooling with the rules of
-    # ruff.toml, not a --select of its own: the CI workflow's Lint job runs make lint.
+    # make lint runs ruff over the supervisor, the repository's tooling and the HDMI kiosk's scripts
+    # with the rules of ruff.toml, not a --select of its own: the CI workflow's Lint job runs make lint.
     lint = make("-n", "lint-ruff", "RUFF=ruff").stdout
-    assert lint.splitlines() == ["ruff check supervisor scripts .claude/hooks"]
+    assert lint.splitlines() == ["ruff check supervisor scripts .claude/hooks tv"]
     shutil.copy(REPO_ROOT / "ruff.toml", tmp_path / "ruff.toml")
     src = tmp_path / "supervisor" / "src"
     src.mkdir(parents=True)
@@ -593,7 +593,7 @@ def test_shellcheck_checks_the_shell_scripts_with_the_settings_of_shellcheckrc(t
     assert passed.returncode == 0, passed.stdout + passed.stderr
     pinned = re.search(r"^shellcheck-py==(\d+\.\d+\.\d+)", (REPO_ROOT / ".github" / "lint-requirements.in").read_text(),
                        re.M)
-    assert passed.stdout.splitlines() == [f"shellcheck {pinned.group(1)}: 3 shell scripts in deploy scripts .claude/hooks supervisor/src/standby/host supervisor/src/system/host"]
+    assert passed.stdout.splitlines() == [f"shellcheck {pinned.group(1)}: 3 shell scripts in deploy scripts .claude/hooks supervisor/src/standby/host supervisor/src/system/host tv"]
 
 
 def test_shellcheckrc_is_the_only_one_and_a_kept_finding_says_why():
@@ -1968,7 +1968,7 @@ def test_the_docs_job_runs_test_fast_and_every_test_that_reads_the_documents():
     # test_prune_merged_branches.py those of its scratch repositories: they run here too.
     assert named == ["tests/test_ci_changed_areas.py", "tests/test_deploy_scripts.py", "tests/test_emergency.py",
                      "tests/test_image_scan.py", "tests/test_prune_merged_branches.py", "tests/test_secret_scan.py",
-                     "tests/test_ws_stats.py"]
+                     "tests/test_tv_kiosk.py", "tests/test_ws_stats.py"]
     for step in (fast, documents):
         assert step["if"] == "${{ !cancelled() && steps.deps.outcome == 'success' }}"
         assert step["env"] == {"PYTEST_ARGS": "-rfEs"}
@@ -2329,7 +2329,7 @@ def test_every_agents_md_is_imported_by_a_claude_md_beside_it():
     memory = sorted(name for name in listed if name == "AGENTS.md" or name.endswith("/AGENTS.md"))
     imports = sorted(name for name in listed if name == "CLAUDE.md" or name.endswith("/CLAUDE.md"))
 
-    assert memory == ["AGENTS.md", "deploy/AGENTS.md", "supervisor/AGENTS.md", "webui/AGENTS.md"]
+    assert memory == ["AGENTS.md", "deploy/AGENTS.md", "supervisor/AGENTS.md", "tv/AGENTS.md", "webui/AGENTS.md"]
     assert imports == [name[: -len("AGENTS.md")] + "CLAUDE.md" for name in memory]
     assert {name: (REPO_ROOT / name).read_text() for name in imports} == {name: "@AGENTS.md\n" for name in imports}
 

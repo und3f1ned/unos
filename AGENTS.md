@@ -13,12 +13,14 @@ Read the nested file before you change its area:
 - `supervisor/AGENTS.md`: backend code and backend tests.
 - `webui/AGENTS.md`: web UI code and the E2E specs.
 - `deploy/AGENTS.md`: compose, Caddy and the install scripts, and every action on the dev device.
+- `tv/AGENTS.md`: the HDMI kiosk of the boards, its images and its host pieces (ADR-0510).
 
 ## Language
 
 All text written into the repository is English: code, comments, docs, ADRs, skills, hook and
 commit messages (ADR-0200); an ADR quotes the owner in translation. Answer the owner in Russian.
-The one exception is the web UI's Russian texts and the tests that check them (ADR-0287).
+The exceptions are the web UI's Russian texts and the tests that check them (ADR-0287), and the
+HDMI kiosk's on-screen texts (ADR-0510).
 
 ## Start of a session
 

@@ -274,7 +274,7 @@ jobs:
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         env:
           PYTEST_ARGS: -rfEs
-        run: make test TESTS='tests/test_ci_changed_areas.py tests/test_deploy_scripts.py tests/test_emergency.py tests/test_image_scan.py tests/test_prune_merged_branches.py tests/test_secret_scan.py tests/test_ws_stats.py'
+        run: make test TESTS='tests/test_ci_changed_areas.py tests/test_deploy_scripts.py tests/test_emergency.py tests/test_image_scan.py tests/test_prune_merged_branches.py tests/test_secret_scan.py tests/test_tv_kiosk.py tests/test_ws_stats.py'
 
   # The messages of the pull request's commits follow the commit convention
   # (ADR-0209): scripts/check-commit-msg.py, the script of the commit-msg hook.

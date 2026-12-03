@@ -111,6 +111,7 @@ and this index, and `make check-fast` runs it.
 | [0402](0402-the-firewall-the-login-history-pools-images-power-settings-and-channels-are-audited-and-the-action-filter-offers-what-is-written.md) | The firewall, the login history, pool mounts, images, power and notification settings and the off-device copy are audited, and the Action filter offers what the supervisor writes | accepted | 2026-11-18 |
 | [0404](0404-caddy-serves-a-stored-certificate-an-administrator-chooses-from-one-shared-file-and-falls-back-to-its-local-ca.md) | Caddy serves a stored certificate that an administrator chooses, from one file shared only with the supervisor, and falls back to its local CA | accepted | 2026-11-18 |
 | [0457](0457-install-update-rollback-and-the-automatic-install-are-audited-when-they-start-and-when-they-end.md) | Install Update, Rollback and the automatic install are audited when they start and when they end, and their settings as a change of settings | accepted | 2026-11-22 |
+| [0511](0511-the-kiosks-container-sees-the-pools-without-what-its-player-hides-and-its-media-server-serves-only-what-it-lists.md) | The kiosk's container sees the pools without what its player hides, and its media server serves only what it lists | accepted | 2026-12-03 |
 
 ## Auth
 
@@ -553,6 +554,7 @@ and this index, and `make check-fast` runs it.
 | [0486](0486-docker-and-containerd-keep-their-data-on-a-pool-and-only-the-sd-standby-runs-them-from-its-card.md) | Docker and containerd keep their data on a pool, never on the system disk, and only the SD standby runs them from its card | accepted | 2026-11-23 |
 | [0508](0508-both-boards-run-a-release-from-a-git-checkout-that-update-sh-moves.md) | Both boards run a release from a git checkout that update.sh moves | accepted | 2026-11-28 |
 | [0509](0509-the-w3-starts-unos-with-the-unit-of-install-sh.md) | The W3 starts UNOS with the unit of install.sh | accepted | 2026-11-28 |
+| [0510](0510-the-hdmi-kiosk-runs-cog-on-drm-in-one-container-per-board-built-from-tv.md) | The HDMI kiosk runs Cog on DRM in one container per board, built from tv/ | accepted | 2026-12-03 |
 
 ## Testing
 
