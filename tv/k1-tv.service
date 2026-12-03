@@ -1,0 +1,18 @@
+[Unit]
+Description=YouTube TV (Cog) on the HDMI display while one is connected
+After=docker.service
+Requires=docker.service
+# a service that keeps failing stops after 5 starts in 5 minutes instead of restarting forever
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+ExecStartPre=/usr/local/sbin/k1-tv console-off
+ExecStart=/usr/local/sbin/k1-tv watch
+ExecStop=/usr/local/sbin/k1-tv stop
+ExecStopPost=/usr/local/sbin/k1-tv console-on
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>k1-tv</title>
+<link rel="stylesheet" href="tv.css">
+</head>
+<body class="menu">
+<main>
+  <a class="tile" href="https://www.youtube.com/tv" data-key="youtube">
+    <span class="icon">▶</span><span>YouTube</span>
+  </a>
+  <a class="tile" href="videos.html" data-key="videos">
+    <span class="icon">▤</span><span>Видео</span>
+  </a>
+</main>
+<p class="hint">← → выбор · OK открыть · микрофон: поиск в YouTube · Назад, удержать: сюда</p>
+<script>
+// Arrows move between the tiles, Enter (or the air mouse's click) opens one; the last choice keeps
+// the focus. The mic (BrowserSearch) opens YouTube's Search (yt-keys.js).
+const tiles = [...document.querySelectorAll(".tile")];
+let i = Math.max(0, tiles.findIndex(t => t.dataset.key === localStorage.getItem("k1-menu")));
+function focus(n) { i = (n + tiles.length) % tiles.length; tiles[i].focus(); }
+function open(n, href) { localStorage.setItem("k1-menu", tiles[n].dataset.key); location.href = href || tiles[n].href; }
+document.addEventListener("keydown", e => {
+  if (["ArrowRight", "ArrowDown"].includes(e.key)) focus(i + 1);
+  else if (["ArrowLeft", "ArrowUp"].includes(e.key)) focus(i - 1);
+  else if (e.key === "Enter") open(i);
+  else if (e.key === "BrowserSearch") open(0, "https://www.youtube.com/tv?k1=search");
+  else return;
+  e.preventDefault();
+});
+tiles.forEach((t, n) => t.addEventListener("click", e => { e.preventDefault(); open(n); }));
+focus(i);
+</script>
+</body>
+</html>

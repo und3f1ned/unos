@@ -6,6 +6,12 @@ significant step. Features and their state live in `feature-list.json`, decision
 
 ## Now
 
+- On 2026-12-03 (Log): the HDMI kiosk of both boards, `device.hdmi-kiosk`, came into the
+  repository as `tv/` with ADR-0510 and ADR-0511, at the owner's word, through the branch
+  `tv.hdmi-kiosk`. Both boards run it as the handoff had it, built by hand; `tv/` hides more of the
+  pools from it (ADR-0511), which reaches a board when the owner installs the host script and
+  rebuilds the image. Then a reboot check on each board (Next, 3) and a look at the current
+  `yt-keys.js` on the BPI-F3's display.
 - `main` holds the first and second feature batches (#32 to #51) and the Wake-on-LAN statement
   (#42, ADR-0247). The second batch: the trash, notification channels with TLS for SMTP, the logs
   of the host, the Images view, the scheduler's command output and the host's time zone, smb.conf
@@ -304,6 +310,14 @@ significant step. Features and their state live in `feature-list.json`, decision
      (setfacl is on the device since 2026-11-15, and the step passed once after a reboot) and `shares.acl-aware-parent-check` for the owner's word
      on ADR-0193; the others need a device check first or, as `storage.pool-health`, a step the
      re-check could not show.
+  3. `device.hdmi-kiosk` (ADR-0510), the owner's: on each board, `tv/k1-tv-host.sh` installed as
+     `/usr/local/sbin/k1-tv` and the image rebuilt from `tv/` (`tv/AGENTS.md`), so that it runs
+     ADR-0511; `docker inspect k1-tv` shows the empty mounts over the pools' hidden folders, `apps`
+     `lost+found` and restored copies, and `docker version` is 25 or later, which keeps the pools read-only below
+     their own mounts; a reboot with a display connected, after which `k1-tv.service` shows the
+     menu again and the remote's Power still turns only the screen off (ADR-0018); and the current
+     `yt-keys.js` watched on the BPI-F3's display (YouTube above 1080p30 where the display has
+     it). Then the entry passes.
 
 ## Dev device
 
@@ -344,6 +358,14 @@ the UGREEN firmware on its eMMC, until the owner set that right on 2026-11-15 (A
   `main` 29ccd7e2 (`mvp.batch-23` with the fix of Remove's wipe) since 2026-11-24, deployed with
   `scripts/dev/deploy.sh all` at the owner's standing permission (SD MiB, its eMMC: 2.004 in all; check:
   OK), with the SD standby removed and set up again (generation 1) and two reboots through its chooser (Log).
+- By 2026-12-03 it also runs the HDMI kiosk (ADR-0510, Log), installed by hand outside
+  `scripts/dev/`, so its SD MiB were not measured: the image `k1/cog:latest` (59ce1e91f235, from
+  what is now `tv/Dockerfile.rk3588`) and the container `k1-tv` while a display is connected,
+  started by the enabled `k1-tv.service` with `/usr/local/sbin/k1-tv`, and
+  `/etc/udev/rules.d/72-k1-tv-power.rules`. Its build and data folders are
+  `/mnt/pools/data/apps/k1-cog/{build,data}` on the pool, outside the release's checkout. It has
+  had no reboot check (ADR-0018). The BPI-F3 runs the same kiosk from `tv/Dockerfile`. Both run
+  the handoff's `/usr/local/sbin/k1-tv` and `k1-media.py`, not yet those of ADR-0511.
 - Before it `main` 082b67e2 (`mvp.batch-22` with the fixes of `system.sd-standby-boot`, ADR-0488) since
   2026-11-24, deployed with `scripts/dev/deploy.sh all` at the owner's standing permission for the W3.
   SD MiB, its eMMC: sync 4.387, build-supervisor 0.500, build-webui 0.211, up 0.098, check 0.016;
@@ -844,6 +866,61 @@ Open owner actions:
     GB on the eMMC).
 
 ## Log
+
+### 2026-12-03: The HDMI kiosk comes into the repository as tv/ (device.hdmi-kiosk, ADR-0510, ADR-0511)
+
+- At the owner's word ("commit, push and merge everything related to the kiosk", in
+  translation; "unos, via a PR"), the kiosk's sources, which lived only in a session's scratch
+  folder and in the boards' build folders, became `tv/`: the two image recipes (the K1's with
+  Bianbu's VPU and GPU userspace, the RK3588's with MPP, gstreamer-rockchip, libmali and Cog's DRM
+  platform rebuilt, each pinned by its commit), the scripts and pages of the container, the host's
+  `k1-tv-host.sh`, `k1-tv.service` and `k1-tv-power.rules`, and three test tools that are never
+  deployed. `tv/AGENTS.md` describes them; ADR-0510 records the kiosk, the 4K choice, YouTube's
+  capability answers, the host pieces and the security notes.
+- Changed against what the boards build: the base images pinned by tag and digest (ADR-0305),
+  `debian:trixie-slim@sha256:8aa5a7bf…` and Bianbu's `2.3.5@sha256:d7ac5b52…`, read from the
+  registries that day, where the boards' builds took the tags, so a board's next build may start
+  from a newer base; lint fixes only (ruff: imports one per line, files opened with `with`, a
+  lambda made a def, a parenthesised `and`; shellcheck: two directives on the counts of the build's
+  log; the test tools reflowed; a docstring note in `drm-shot.py`); one comment of `k1-tv.sh` in
+  English; the recipes' build arguments removed. `make lint` now checks `tv/`.
+- The review in a fresh context (ADR-0017) found that the container's read-only view of the pools
+  held Docker's data root, with UNOS's secrets, and the apps' folders, open to WebKit without its
+  sandbox, and that `k1-media.py` served what its lists hide and a `.srt` a link led out of the
+  pools. A second review of the fix found that a newline in a folder's name at a pool's top made
+  an option of `docker run`, and that the copies of a snapshot's restore (`restore_*/apps`) and
+  the volumes' own `.unos-iscsi`, `.snapshots` and `.unos-trash` stayed in view; and that
+  `k1-media.py` served any file and answered any `Host`; a third, that an off-device restore keeps
+  full paths, so its `apps` lands six levels down. Fixed, the agent's decision (ADR-0013,
+  ADR-0511): `k1-tv-host.sh` covers every folder named `.*`, `apps`, `lost+found`, `restore_*` or
+  `restored-*` down to four levels below the pools with an empty read-only tmpfs, the names passed
+  from `find` with NULs into an array, and refuses to start when one cannot be covered or the walk
+  fails; `k1-media.py` refuses those names at any depth, anything a link leads out, a file that is
+  no video and another `Host`. Its natural sort no longer fails on a digit that is no number
+  (`1²2`). These changes of behaviour have not run on a board. Also fixed from the review: the tests made exact (below),
+  maintenance.md's pass of the base images names `tv/` as its exception, ADR-0510 says the BPI-F3
+  gets H.264 up to 1080p, the RK3588's RGA node and that WebKit's fixes come only with a
+  rebuild, and `tv/AGENTS.md` gives the install commands with their modes.
+- `supervisor/tests/test_tv_kiosk.py` (88 tests) runs `k1-media.py` against a pools folder of
+  its own (listing, ranges, subtitles, ADR-0511's refusals and its Host check), runs
+  `k1-tv-host.sh`'s start with a fake docker and checks every argument of its `docker run` (a name
+  with newlines, a failed walk and a media root with a trailing slash included), and its stop and
+  usage; it runs
+  `yt-keys.js`'s capability answers with node and reads the unit, the udev rule's order and lines
+  and the recipes (each edit of a fetched file checked in the same step). The tests of the
+  reviews' changes failed on the handoff's files, and on a mutation of the fix each (four levels
+  cut to two, `apps`, `restore_*` or `restored-*` left out, a failed walk ignored, the names passed
+  as text, the trailing slash kept, the Host check, the video check, the restored copies and the
+  depth of k1-media's rule removed); the others came after the code, and each
+  fails on a mutation of what it checks. `test_tv_kiosk.py` reads `tv/AGENTS.md`, so the
+  workflow's Docs and Ledger job runs it too (`.github/workflows/test.yml`, docs/TESTING.md).
+- The ledger's id is `device.hdmi-kiosk`, not the branch's name: a ledger id's category is one of
+  the ADRs' areas (ADR-0001), and the kiosk is the boards'. Nothing ran on either board.
+- `make check` passes on the branch, and the pull request's CI runs it again (ADR-0462).
+- Dev device: the W3 runs the kiosk beside the release v0.1.4 (Dev device); the BPI-F3 too, its
+  current `yt-keys.js` built but not yet watched, as its display was on the W3; both with the
+  handoff's host script and `k1-media.py`. Next: the owner installs and rebuilds from `tv/`, then
+  the reboot checks of both boards and that look (Now, Next 3).
 
 ### 2026-11-28: Both boards run the release v0.1.4 (ADR-0508)
 

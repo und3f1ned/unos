@@ -322,6 +322,19 @@ memory in use, over the last hour, which the supervisor keeps in RAM from its st
 Resource Monitor shows with the live values of the stats socket (ADR-0399). Avoid: metrics,
 statistics database.
 
+**HDMI kiosk**: The menu of YouTube TV and of the pools' videos that a board shows on its HDMI
+display while one is connected, instead of the OS console: Cog on DRM in the container `k1-tv`,
+started by the host's `k1-tv.service` and driven by a BLE air-mouse remote, built from `tv/`. It
+is no part of UNOS's release (ADR-0510). Avoid: TV app, media center, kiosk mode (a browser's).
+
+**Kiosk image**: The image `k1/cog:latest` that a board builds from `tv/`: the BPI-F3 from
+`tv/Dockerfile`, the BPI-W3 from `tv/Dockerfile.rk3588`, both with the same kiosk files (ADR-0510).
+Avoid: Cog image.
+
+**Screen off**: The HDMI kiosk's state after the remote's Power: Cog ends and `k1-blank` holds the
+display with every CRTC off, so that the display can sleep, until any key turns it on again at the
+menu. The NAS keeps running (ADR-0510). Avoid: standby, power off (of the NAS).
+
 ## Storage
 
 **Pool**: A btrfs filesystem on one or more disks that UNOS mounts under `/mnt/pools` (ADR-0034).

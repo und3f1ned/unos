@@ -5917,8 +5917,8 @@ class TestContinuousIntegration:
         # environment in which it resolved the requirements (ADR-0423).
         assert "scripts/audit-python.sh" in commands
         assert not [command for command in commands if "pip-audit" in command]
-        # make lint runs ruff from PATH there, where the hashed install put it, over the supervisor
-        # and the repository's tooling, and mypy over the supervisor against its packages, which
+        # make lint runs ruff from PATH there, where the hashed install put it, over the supervisor,
+        # the repository's tooling and the HDMI kiosk's scripts (ADR-0510), and mypy over the supervisor against its packages, which
         # are not hashed: a venv of their own after the audit, never the tools' Python, and the
         # PYTHON of make lint there (ADR-0447). shellcheck is the one of the hashed install, in
         # setup-python's folder, not the runner's own on PATH (ADR-0448).
@@ -5929,7 +5929,7 @@ class TestContinuousIntegration:
         assert commands.index("scripts/audit-python.sh") < commands.index(packages) < commands.index("make lint")
         lint = _make_dry_run("lint", "RUFF=ruff", "MYPY=mypy", "SHELLCHECK=/py/bin/shellcheck",
                              "PYTHON=supervisor/.venv/bin/python").splitlines()
-        assert "ruff check supervisor scripts .claude/hooks" in lint
+        assert "ruff check supervisor scripts .claude/hooks tv" in lint
         assert f"mypy --python-executable {REPO_ROOT}/supervisor/.venv/bin/python supervisor/src" in lint
         assert [line for line in lint if "|| /py/bin/shellcheck --format=gcc $files ||" in line]
 
