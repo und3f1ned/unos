@@ -39,15 +39,16 @@ SMOKE = tests/test_lifespan.py tests/test_auth.py::TestFirstRunSetup \
 # Arguments for scripts/standin/e2e.sh: make e2e-local E2E_ARGS='tests/auth.spec.ts'.
 E2E_ARGS ?=
 
-SHELL_SCRIPT_DIRS = deploy scripts .claude/hooks supervisor/src/standby/host supervisor/src/system/host
+SHELL_SCRIPT_DIRS = deploy scripts .claude/hooks supervisor/src/standby/host supervisor/src/system/host tv
 # The shell scripts of SHELL_SCRIPT_DIRS, which make lint checks with bash -n and shellcheck (ADR-0448): a
 # command that prints the files named *.sh and those whose first line runs sh, bash, dash or ksh, sorted.
 shell_scripts = find $(SHELL_SCRIPT_DIRS) -type f 2> /dev/null | sort | while read -r f; do \
 	case "$$f" in (*.sh) ;; (*) head -n 1 "$$f" | grep -Eq '^\#!.*[/ ](ba|da|k)?sh( |$$)' || continue ;; esac; \
 	echo "$$f"; done
-# The Python that make lint checks with ruff, with the rules of ruff.toml (ADR-0425): the supervisor
-# and the repository's own tooling (the guard, scripts/dev, the stand-in, the commit checker).
-PYTHON_DIRS = supervisor scripts .claude/hooks
+# The Python that make lint checks with ruff, with the rules of ruff.toml (ADR-0425): the supervisor,
+# the repository's own tooling (the guard, scripts/dev, the stand-in, the commit checker) and the
+# HDMI kiosk's scripts (tv/, ADR-0510).
+PYTHON_DIRS = supervisor scripts .claude/hooks tv
 # The Python that make lint type-checks with mypy, with the settings of mypy.ini, against the
 # packages of PYTHON, the supervisor's environment (ADR-0447).
 TYPED_DIRS = supervisor/src

@@ -298,7 +298,7 @@ require_elsewhere_webui_image() {
 # power the slot, so an NVMe controller that hung at a reboot ("QID 0 timeout,
 # disable controller", then "probe with driver nvme failed") stays hung until
 # the power goes: a hook of systemd-shutdown makes each reboot a power-off with
-# an alarm of the PMIC's clock, which powers the board on again (ADR-0510).
+# an alarm of the PMIC's clock, which powers the board on again (ADR-0512).
 # Elsewhere this does nothing. uninstall.sh keeps the rule and the hook: the
 # pools stay.
 configure_spacemit_k1() {
@@ -341,7 +341,7 @@ EOF
     cat > /usr/lib/systemd/system-shutdown/unos-k1-power-cycle.shutdown << 'EOF'
 #!/bin/sh
 # UNOS (install.sh): on this SpacemiT K1 a reboot powers the board off, and an
-# alarm of its PMIC's clock powers it on again (ADR-0510): a warm reboot keeps
+# alarm of its PMIC's clock powers it on again (ADR-0512): a warm reboot keeps
 # the M.2 slot powered, so an NVMe drive that hung stays hung. systemd-shutdown
 # runs this with the action as the argument, beside the other hooks of its
 # folder, once the services have stopped and the file systems are unmounted or

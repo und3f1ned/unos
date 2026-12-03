@@ -111,6 +111,7 @@ and this index, and `make check-fast` runs it.
 | [0402](0402-the-firewall-the-login-history-pools-images-power-settings-and-channels-are-audited-and-the-action-filter-offers-what-is-written.md) | The firewall, the login history, pool mounts, images, power and notification settings and the off-device copy are audited, and the Action filter offers what the supervisor writes | accepted | 2026-11-18 |
 | [0404](0404-caddy-serves-a-stored-certificate-an-administrator-chooses-from-one-shared-file-and-falls-back-to-its-local-ca.md) | Caddy serves a stored certificate that an administrator chooses, from one file shared only with the supervisor, and falls back to its local CA | accepted | 2026-11-18 |
 | [0457](0457-install-update-rollback-and-the-automatic-install-are-audited-when-they-start-and-when-they-end.md) | Install Update, Rollback and the automatic install are audited when they start and when they end, and their settings as a change of settings | accepted | 2026-11-22 |
+| [0511](0511-the-kiosks-container-sees-the-pools-without-what-its-player-hides-and-its-media-server-serves-only-what-it-lists.md) | The kiosk's container sees the pools without what its player hides, and its media server serves only what it lists | accepted | 2026-12-03 |
 
 ## Auth
 
@@ -185,7 +186,7 @@ and this index, and `make check-fast` runs it.
 | [0502](0502-a-power-mode-that-hdparm-reads-without-the-disks-ata-status-is-asked-again-with-smartctl.md) | A power mode that hdparm reads without the disk's ATA status is asked again with smartctl | accepted | 2026-11-25 |
 | [0504](0504-a-pool-mounted-at-the-start-is-mounted-only-when-the-hosts-mounts-show-it.md) | A pool mounted at the start is mounted only when the host's mounts show it | accepted | 2026-11-25 |
 | [0505](0505-a-pool-held-by-its-earlier-mount-is-freed-by-stopping-its-containers-before-the-mount.md) | A pool held by its earlier mount is freed by stopping its containers before the Mount | accepted | 2026-11-25 |
-| [0510](0510-on-a-spacemit-k1-a-reboot-is-a-power-cycle-that-the-pmics-clock-ends-so-that-a-hung-nvme-drive-comes-back.md) | On a SpacemiT K1 a reboot is a power cycle that the PMIC's clock ends, so that a hung NVMe drive comes back | accepted | 2026-12-02 |
+| [0512](0512-on-a-spacemit-k1-a-reboot-is-a-power-cycle-that-the-pmics-clock-ends-so-that-a-hung-nvme-drive-comes-back.md) | On a SpacemiT K1 a reboot is a power cycle that the PMIC's clock ends, so that a hung NVMe drive comes back | accepted | 2026-12-02 |
 
 ## Shares
 
@@ -554,6 +555,7 @@ and this index, and `make check-fast` runs it.
 | [0486](0486-docker-and-containerd-keep-their-data-on-a-pool-and-only-the-sd-standby-runs-them-from-its-card.md) | Docker and containerd keep their data on a pool, never on the system disk, and only the SD standby runs them from its card | accepted | 2026-11-23 |
 | [0508](0508-both-boards-run-a-release-from-a-git-checkout-that-update-sh-moves.md) | Both boards run a release from a git checkout that update.sh moves | accepted | 2026-11-28 |
 | [0509](0509-the-w3-starts-unos-with-the-unit-of-install-sh.md) | The W3 starts UNOS with the unit of install.sh | accepted | 2026-11-28 |
+| [0510](0510-the-hdmi-kiosk-runs-cog-on-drm-in-one-container-per-board-built-from-tv.md) | The HDMI kiosk runs Cog on DRM in one container per board, built from tv/ | accepted | 2026-12-03 |
 
 ## Testing
 

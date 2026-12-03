@@ -87,7 +87,8 @@ and proposes the changes, and the owner reviews them.
     `caddy:2-alpine` or `alpine:3.22` must still list linux/riscv64 in that output, or the next
     release fails (ADR-0458); a new `python:3.11-slim` digest moves
     `supervisor/Dockerfile.riscv64-wheels` too, so the next release builds the riscv64 wheels
-    again.
+    again. The HDMI kiosk's recipes in `tv/` are the exception: their pins move when the owner
+    rebuilds an image on a board, whose display checks it (ADR-0510).
 12. **The pinned check tools.** Dependabot leaves `.github/lint-requirements.txt` and
     `.github/audit-env-requirements.txt` alone (ADR-0423). Regenerate the first with `--upgrade`
     (docs/TESTING.md, "Updating the lint tools"), then move the second to the same pip and

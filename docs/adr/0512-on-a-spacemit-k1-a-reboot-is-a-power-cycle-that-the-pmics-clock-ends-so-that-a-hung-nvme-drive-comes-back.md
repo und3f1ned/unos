@@ -5,7 +5,7 @@ area: storage
 decided-by: owner
 ---
 
-# ADR-0510: On a SpacemiT K1 a reboot is a power cycle that the PMIC's clock ends, so that a hung NVMe drive comes back
+# ADR-0512: On a SpacemiT K1 a reboot is a power cycle that the PMIC's clock ends, so that a hung NVMe drive comes back
 
 ## Context
 

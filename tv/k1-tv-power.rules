@@ -1,0 +1,7 @@
+# k1-tv: the Power and Sleep keys of USB remotes and keyboards (the TV's remote, a keyboard
+# plugged in) must not power off or suspend the NAS. logind acts only on input devices tagged
+# power-switch: USB ones lose the tag, and the board's own power button keeps it. k1-tv handles
+# the remote's Power key itself (the screen off). Installed as /etc/udev/rules.d/72-k1-tv-power.rules.
+ACTION=="remove", GOTO="k1_tv_power_end"
+SUBSYSTEM=="input", KERNEL=="event*", ENV{ID_BUS}=="usb", TAG-="power-switch"
+LABEL="k1_tv_power_end"

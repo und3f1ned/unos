@@ -12,11 +12,23 @@ features (SMB access per user and per share, volumes, copy and move in the file
 manager, encrypted backup uploads, health checks, CI checks).
 
 ### Added
+- **An HDMI kiosk for the BPI-F3 and the BPI-W3** (ADR-0510), in `tv/`, outside UNOS's release:
+  while a display is connected, a board shows a menu of YouTube TV and of the videos on its pools,
+  never the OS console, driven by a BLE air-mouse remote. Cog (WPE WebKit) runs straight on DRM in
+  one container, `k1-tv`, which mounts the pools read-only with their hidden folders, `apps`,
+  `lost+found` and restored copies covered (ADR-0511) and publishes no port; its player serves only
+  the videos it lists.
+  YouTube TV plays without ads and with SponsorBlock, drawn at the display's own mode: 4K60 AV1
+  with hardware decoding on the BPI-W3, H.264 up to 1080p on the BPI-F3. Home or a held Back returns to the menu, Power turns the screen off (not
+  the NAS: USB remotes lose logind's power-switch tag), and the volume keys set the sound's level.
+  The host's `/usr/local/sbin/k1-tv`, `k1-tv.service` and `72-k1-tv-power.rules` are installed by
+  hand; the image is built on each board, from `tv/Dockerfile` (K1) or `tv/Dockerfile.rk3588`
+  (RK3588).
 - **A reboot of a SpacemiT K1 is a power cycle**: `install.sh` adds a hook of systemd-shutdown that,
   at a reboot, sets an alarm of the PMIC's clock two minutes ahead and powers the board off, so
   that an NVMe drive that hung at a warm reboot gets its power back; without that clock, or when
   the kernel does not take the alarm, the reboot stays a warm one. `uninstall.sh` keeps the hook
-  and names it (ADR-0510).
+  and names it (ADR-0512).
 - **A pool held by its earlier mount**: when a pool's disk went away and came back while an app used
   it, the pool's card names the containers that still hold the old disk, and **Mount…** stops them,
   mounts the pool and starts them again; Mount had failed with "fsconfig() failed: File exists"

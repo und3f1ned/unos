@@ -1,0 +1,106 @@
+# syntax=docker/dockerfile:1
+# Cog (WPE WebKit) for the RK3588 (the BPI-W3) with its VPU and GPU: the same menu of YouTube TV and
+# player of the pools' videos as the BPI-F3's image (Dockerfile), from the same files.
+#  - Debian 13: cog 0.18, WPE WebKit 2.48, GStreamer 1.26;
+#  - Rockchip's MPP and its GStreamer plugin (gstreamer-rockchip: mppvideodec), built here, for
+#    the VPU (H.264, H.265, VP9, AV1);
+#  - Rockchip's Mali userspace for the G610 (libmali g24p0, wayland-gbm: EGL, GLES, GBM) on the
+#    host's kbase driver (Armbian's vendor kernel, which has the GPU's firmware built in).
+# Each source is pinned by its commit, each base image by tag and digest (ADR-0305).
+
+FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS rockchip
+ARG DEBIAN_FRONTEND=noninteractive
+ARG MPP_COMMIT=9b56348cc61393c84662e6d6dd78feae67773a36
+ARG GST_RK_COMMIT=aab4a4210b1e8cf1f8fa26f335f93110c39b4dbc
+ARG LIBMALI_COMMIT=34f626298b0e8f884545365b66bb47678266e8d7
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ca-certificates curl git gcc g++ make cmake meson ninja-build \
+      pkgconf libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev libdrm-dev \
+ && rm -rf /var/lib/apt/lists/*
+# MPP names the SoC from /proc/device-tree/compatible, a link into /sys/firmware, which Docker
+# masks: it reads /etc/k1-tv/soc-compatible instead (written below; this image is the RK3588's).
+RUN git init -q /src/mpp && cd /src/mpp \
+ && git fetch -q --depth 1 https://github.com/rockchip-linux/mpp "$MPP_COMMIT" && git checkout -q FETCH_HEAD \
+ && sed -i 's|"/proc/device-tree/compatible"|"/etc/k1-tv/soc-compatible"|' osal/mpp_soc.c \
+ && grep -q '/etc/k1-tv/soc-compatible' osal/mpp_soc.c \
+ && cmake -S . -B build -DCMAKE_INSTALL_PREFIX=/opt/rk -DCMAKE_BUILD_TYPE=Release -DBUILD_TEST=OFF \
+ && cmake --build build -j"$(nproc)" && cmake --install build
+# mppvideodec's class without "Hardware" makes WebKit report its decoding as not power-efficient
+# (Media Capabilities), and YouTube then serves at most 1080p30 and no 60 fps: it gets the class.
+RUN git init -q /src/gst-rk && cd /src/gst-rk \
+ && git fetch -q --depth 1 https://github.com/nyanmisaka/rk-mirrors "$GST_RK_COMMIT" && git checkout -q FETCH_HEAD \
+ && sed -i 's|"Rockchip'"'"'s MPP video decoder", "Decoder/Video"|"Rockchip'"'"'s MPP video decoder", "Codec/Decoder/Video/Hardware"|' gst/rockchipmpp/gstmppvideodec.c \
+ && grep -q 'Codec/Decoder/Video/Hardware' gst/rockchipmpp/gstmppvideodec.c \
+ && PKG_CONFIG_PATH=/opt/rk/lib/pkgconfig meson setup build --prefix=/opt/rk --libdir=lib --buildtype=release \
+      -Drockchipmpp=enabled -Drga=disabled -Drkximage=disabled -Dkmssrc=disabled -Dvpxalphadec=disabled \
+ && ninja -C build install
+RUN mkdir -p /opt/mali/lib \
+ && base=https://raw.githubusercontent.com/JeffyCN/mirrors/$LIBMALI_COMMIT \
+ && curl -fsSL -o /opt/mali/lib/libmali.so.1 "$base/lib/aarch64-linux-gnu/libmali-valhall-g610-g24p0-wayland-gbm.so" \
+ && cd /opt/mali/lib \
+ && for l in libEGL.so.1 libGLESv2.so.2 libGLESv1_CM.so.1 libgbm.so.1 libwayland-egl.so.1; do ln -s libmali.so.1 "$l"; done
+
+# The same as Dockerfile's: k1-tv's web process extension, audio sink and k1-blank.
+FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS native
+ARG DEBIAN_FRONTEND=noninteractive
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends gcc libc6-dev pkgconf libwpewebkit-2.0-dev libgstreamer1.0-dev libdrm-dev \
+ && rm -rf /var/lib/apt/lists/*
+COPY k1ext.c k1audiosink.c k1-blank.c /src/
+RUN pc=$(pkg-config --list-all | awk '/^wpe-web-process-extension-2/ {print $1; exit}') \
+ && test -n "$pc" \
+ && gcc -shared -fPIC -O2 -Wall -Werror -o /src/libk1ext.so /src/k1ext.c $(pkg-config --cflags --libs "$pc") \
+ && gcc -shared -fPIC -O2 -Wall -Werror -o /src/libgstk1audiosink.so /src/k1audiosink.c \
+      $(pkg-config --cflags --libs gstreamer-1.0 gio-2.0) \
+ && gcc -O2 -Wall -Werror -o /src/k1-blank /src/k1-blank.c $(pkg-config --cflags --libs libdrm)
+
+# Cog's DRM platform (Debian's cog 0.18.4, rebuilt with cog-drm-rk3588.patch): its cursor reads
+# the modes of every connector, and the W3's DP, second HDMI and writeback connectors have none
+# (a NULL modes: the crash with COG_PLATFORM_DRM_CURSOR, the air mouse); the cursor follows the
+# mode in use, three times as big at 2160p.
+FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS cog
+ARG DEBIAN_FRONTEND=noninteractive
+ARG COG_COMMIT=c4625676a21308e7c82175f1ce9a6c8849f22800
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ca-certificates git gcc meson ninja-build pkgconf \
+      libwpewebkit-2.0-dev libwpe-1.0-dev libwpebackend-fdo-1.0-dev libsoup-3.0-dev libglib2.0-dev \
+      libepoxy-dev libdrm-dev libgbm-dev libinput-dev libudev-dev libegl-dev libwayland-dev \
+ && rm -rf /var/lib/apt/lists/*
+COPY cog-drm-rk3588.patch /src/
+RUN git init -q /src/cog && cd /src/cog \
+ && git fetch -q --depth 1 https://github.com/Igalia/cog "$COG_COMMIT" && git checkout -q FETCH_HEAD \
+ && git apply /src/cog-drm-rk3588.patch \
+ && meson setup build -Dplatforms=drm -Dprograms=false -Dmanpages=false \
+ && ninja -C build platform/drm/libcogplatform-drm.so
+
+FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
+ARG DEBIAN_FRONTEND=noninteractive
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends \
+      cog ca-certificates fonts-dejavu-core fonts-noto-core \
+      gstreamer1.0-tools gstreamer1.0-plugins-base gstreamer1.0-plugins-good \
+      gstreamer1.0-plugins-bad gstreamer1.0-libav gstreamer1.0-alsa gstreamer1.0-gl \
+      libegl1 libgles2 libwayland-client0 libwayland-server0 libdrm-tests kmscube mesa-utils-bin procps python3 \
+ && rm -rf /var/lib/apt/lists/*
+COPY --from=rockchip /opt/rk/lib /opt/rk/lib
+COPY --from=rockchip /opt/mali /opt/mali
+COPY --from=cog /src/cog/build/platform/drm/libcogplatform-drm.so /usr/lib/aarch64-linux-gnu/cog/modules/
+RUN rm -rf /opt/rk/lib/pkgconfig \
+ && mkdir -p /etc/k1-tv && printf 'rockchip,rk3588-armsom-w3 rockchip,rk3588' > /etc/k1-tv/soc-compatible
+
+# Mali's EGL, GLES and GBM first; mppvideodec at the top rank, the software decoders below it.
+# Cog's GLES renderer: its modeset one cannot flip Mali's buffers (EINVAL). The display's own mode,
+# 4K included (COG_PLATFORM_DRM_MODE_MAX=1920x1080@60 caps it).
+ENV LD_LIBRARY_PATH=/opt/mali/lib:/opt/rk/lib \
+    GST_PLUGIN_PATH=/opt/rk/lib/gstreamer-1.0:/usr/local/lib/k1-tv/gst \
+    GST_PLUGIN_FEATURE_RANK=mppvideodec:MAX,avdec_h264:MARGINAL,avdec_h265:MARGINAL,avdec_vp9:MARGINAL,vp9dec:MARGINAL,avdec_av1:MARGINAL,dav1ddec:MARGINAL,av1dec:MARGINAL \
+    COG_PLATFORM_NAME=drm \
+    COG_PLATFORM_PARAMS=renderer=gles
+COPY asound.conf /etc/asound.conf
+COPY k1-check.sh k1-tv.sh remote-keys.py k1-keys.py k1-media.py /usr/local/bin/
+COPY www /usr/local/share/k1-tv/www
+COPY k1-page.js yt-noads.js yt-keys.js /usr/local/share/k1-tv/
+COPY --from=native /src/libk1ext.so /usr/local/lib/k1-tv/ext/
+COPY --from=native /src/libgstk1audiosink.so /usr/local/lib/k1-tv/gst/
+COPY --from=native /src/k1-blank /usr/local/bin/
+CMD ["sh", "/usr/local/bin/k1-tv.sh"]
