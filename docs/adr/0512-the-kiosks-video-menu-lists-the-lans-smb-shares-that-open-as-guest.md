@@ -1,0 +1,47 @@
+---
+status: accepted
+date: 2026-12-03
+area: device
+decided-by: agent
+---
+
+# ADR-0512: The kiosk's video menu lists the LAN's SMB shares that open as guest
+
+## Context
+
+The HDMI kiosk (ADR-0510) also runs on a mini PC that has no pools of its own. The owner asked: "In the menu where you choose files, add a choice of network shares. Without a password. With the standard guest credentials, if SMB needs them." The kiosk's container runs on Docker's bridge network, which multicast discovery (mDNS, WS-Discovery) does not leave. WebKit runs there without its sandbox. The UNOS boards announce SMB as `_smb._tcp` through avahi-daemon, and NetBIOS is off on them (ADR-0275). On 2026-12-03 the BPI-F3 did not answer the kiosk's mDNS query: Home Assistant's responder on its host's network holds port 5353 of its address. On 2026-12-04 the owner asked to add a scan of the LAN's SMB port, so that such hosts and Windows PCs are found too.
+
+## Decision
+
+- **The menu.** The root of `tv/www/videos.html` starts with an entry for the network, which lists the hosts that have a share that opens as guest. A host lists those shares, and a share lists its folders and videos as the pools do: the same player, Range requests, `.srt` subtitles and Back to the folder above. In `k1-media.py`'s paths, `//` is the network, `//ADDRESS` a host and `//ADDRESS/SHARE/...` a folder or a video; `/media/` and `/subs/` take the same paths.
+- **The search, from the container.** `k1-media.py` sends a unicast mDNS query for `_smb._tcp.local` (RFC 6762 5.5) to every other address of the host's LAN, from a port other than 5353, and waits 1.5 s for the answers. avahi-daemon answers such a query by unicast (6.7). Through the host's NAT, the query comes from the host's own address, which avahi takes as one of the link's. An answer counts only from port 5353 of an address that was asked, for this query's id, with a PTR to an instance of `_smb._tcp.local`. The instance's name is shown, and the answer's source address is the one used. The LAN is the address and prefix of the interface of the host's default route: `lan()` of `tv/k1-tv-host.sh` passes it as `K1_TV_LAN`, and `tv/k1-tv.sh` gives it to `k1-media.py --lan`. A LAN of more than 256 addresses is searched in the /24 of the host's address only, and the host itself is never asked. The network's list searches again when the last search is older than 30 s, and its folders and videos use what the last search found. A query waits for room in the socket's buffer within the 1.5 s only: outside a container, the queries to addresses that the host's neighbour table cannot resolve fill it until they fail.
+- **The scan of port 445, beside the search.** During the same 1.5 s, the same addresses are tried for a TCP connection to port 445: at most 64 at a time, each for 0.3 s at most, so that a whole /24 takes 1.2 s at most, within mDNS's wait. An address whose port accepts is a host, named by the first label of its address's name in DNS (`socket.gethostbyaddr`), else by its address. The lookup starts when the port accepts, while the search still waits for mDNS's answers, and gets 0.5 s more after them: when DNS is slow, the list comes at most 0.5 s later than with mDNS alone. A host that also answers mDNS keeps the name that it announces. Every host found either way then goes through the same check of its shares, one host after another, as mDNS's hosts did.
+- **The client: libsmbclient in userspace.** `k1-media.py` reads the shares through Debian's `python3-smbc` (pysmbc over Samba's libsmbclient), which every final stage installs. It signs in as the user `guest`, workgroup `WORKGROUP`, with an empty password, and stores no secret. When a server refuses the guest, libsmbclient tries an anonymous session, which has no password either. Its option against that, `optionNoAutoAnonymousLogin`, is not set: libsmbclient 4.22 of Debian 13 then refuses every call with EINVAL, the guest's included, as the kiosk showed on the LAN. A share counts only when its list opens. pysmbc keeps Python's lock through each call, so one context serves every request, one call at a time. The client uses port 445 only, never NetBIOS's 139, which the UNOS boards drop. Before each list or file, without the lock, it checks that the host's port 445 accepts a connection within 1 s, so a host that is gone does not hold the server for libsmbclient's 20 s wait for a connection. A read is at most 256 KiB, and libsmbclient waits at most 5 s for an answer that stops.
+- **ADR-0511's rules hold for the network.** The Host check comes first. A path is refused unless all of these hold:
+  - its host is an address that the last search found;
+  - its share is one that opened as guest, and is no special share ending with `$`;
+  - no name in it is a dot name, `apps`, `lost+found`, `restore_*` or `restored-*`, in any case, since SMB finds a name in any case;
+  - no name in it holds `\ / : * ? " < > |` or a control character, which SMB would read as more than a name.
+
+  Only videos are served, and only the `.srt` beside one, at most 4 MiB. Links are resolved by the server, which does not show them to a client: Samba refuses a link that leaves its share while `wide links` is off, its default. A refused path never reaches SMB.
+- `supervisor/tests/test_tv_kiosk.py` runs the network's lists, refusals, Range requests and subtitles over a fake SMB layer, a host gone in the middle of a video included, and the answers' parsing on packets as avahi and a router send them. It also runs the search as a real UDP and TCP exchange on the loopback, a host found by its port alone and named by a fake DNS or by its address, the scan's limits with a fake connection, a query whose send cannot leave, the SMB layer against a stand-in of `python3-smbc` that refuses every call while `optionNoAutoAnonymousLogin` is set, as libsmbclient 4.22 does, and `start()` with a fake `ip`.
+
+## Consequences
+
+- A host that does not answer the mDNS query is still found while its port 445 accepts: one that announces SMB only through WS-Discovery, such as a Windows PC, or not at all, or one where another mDNS responder binds port 5353 of the host's own address, such as Home Assistant's on the host's network (the kernel gives a unicast datagram to the socket bound to its address, not to avahi's on `0.0.0.0`). Such a host shows the name that DNS gives its address, or the address: on 2026-12-04 the LAN's router named none of its hosts (NXDOMAIN), so such a host shows its address there. A host that a firewall keeps from port 445 is not found.
+- A host is listed only with a share that opens as guest. A UNOS board without a guest share refuses the guest (`map to guest = Never`, ADR-0339): on 2026-12-04 the BPI-F3 did. With one, UNOS maps the user `guest` to its guest account. Whether its share list then names the guest share is not checked (ADR-0339); an anonymous list, libsmbclient's fallback, names none. A Windows PC is listed only when its shares open as guest.
+- Each opening of the network's list, at most every 30 s, sends one small UDP datagram and tries one TCP connection to each address of the LAN: a /24 gets 253 of each. A host whose port accepts sees the scan's connection close at once, and Samba starts a process for it that ends with it; the check of its shares then opens the probe's connection and libsmbclient's.
+- While one SMB call waits, every request of `k1-media.py` waits, the menu's page included: for 5 s at most when a host stops answering mid-video. A host whose port 445 does not accept costs only the requests for it 1 s, since the check runs without the lock.
+- A share that a host lists can be a DFS link, which libsmbclient follows to another server that the search did not find. The kiosk reads it under the same rules: as guest, only videos, shown only to the kiosk's page.
+- The image gains libsmbclient with Samba's libraries, about 26 MB. The host script's change is a host-level change: on each board, a reboot check is needed (ADR-0018).
+- NFS is not supported. Debian has no userspace NFS client for Python, and a kernel mount would need capabilities that the unsandboxed container must not have.
+
+## Considered options
+
+- `--network host`, so that multicast discovery works from the container: rejected. WebKit, unsandboxed, would reach every service that the host binds to its loopback. It would also reach UNOS's API on port 8080 of its container's network, which processes of the host's network namespace reach without Caddy (`deploy/docker-compose.yml`), and which Docker keeps from the bridge's containers.
+- The search on the host (`avahi-browse` into a file the container reads): rejected. It needs avahi-utils on every host, and the mini PC runs no avahi. It would also put more code on the host, with reboot checks for each change.
+- A second container on the host's network that only searches: rejected for its moving parts, when the unicast query from the bridge finds the same hosts.
+- Kernel CIFS mounts: rejected. They need `CAP_SYS_ADMIN` in the container or mounts made by the host, and the userspace client streams well enough.
+- smbprotocol and pysmb, pure Python: not in Debian 13, and smbprotocol cannot list a server's shares.
+- A host's name from NetBIOS (UDP 137) or from the NTLM challenge of its SMB server: rejected. NetBIOS is off on the UNOS boards, and pysmbc does not show the challenge.
+- A list in two steps, mDNS's hosts first and the scan's later: not needed, since the scan of a /24 ends within mDNS's wait.

@@ -1,0 +1,28 @@
+diff --git a/platform/drm/cursor-drm.c b/platform/drm/cursor-drm.c
+index fb51a30..9147616 100644
+--- a/platform/drm/cursor-drm.c
++++ b/platform/drm/cursor-drm.c
+@@ -66,7 +66,11 @@ struct kms_framebuffer *create_cursor_framebuffer(struct kms_device *device, uin
+     struct kms_framebuffer *fb;
+     uint8_t *buf;
+ 
+-    fb = kms_framebuffer_create(device, CURSOR_WIDTH * scale, CURSOR_HEIGHT * scale, format);
++    /* i915's cursor planes take only 64, 128 or 256 pixels square: the arrow in the corner of
++     * the smallest of them that holds it at this scale, the rest transparent */
++    unsigned int need = (CURSOR_WIDTH > CURSOR_HEIGHT ? CURSOR_WIDTH : CURSOR_HEIGHT) * scale;
++    unsigned int side = need <= 64 ? 64 : need <= 128 ? 128 : 256;
++    fb = kms_framebuffer_create(device, side, side, format);
+     if (!fb)
+         return NULL;
+ 
+@@ -79,6 +83,10 @@ struct kms_framebuffer *create_cursor_framebuffer(struct kms_device *device, uin
+     for (int row = 0; row < fb->height; row++) {
+         uint32_t *line = (uint32_t *) (buf + row * fb->pitch);
+         for (int column = 0; column < fb->width; column++) {
++            if (row / scale >= CURSOR_HEIGHT || column / scale >= CURSOR_WIDTH) {
++                line[column] = 0;
++                continue;
++            }
+             index = ((row / scale) * CURSOR_WIDTH * 4) + ((column / scale) * 4);
+             pixel = (cursorData[index] << 24) +
+                     (cursorData[index + 1] << 16) +

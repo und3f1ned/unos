@@ -12,6 +12,19 @@ features (SMB access per user and per share, volumes, copy and move in the file
 manager, encrypted backup uploads, health checks, CI checks).
 
 ### Added
+- **Network shares in the HDMI kiosk's video menu** (ADR-0512): its list of videos starts with an
+  entry for the network: the hosts of the LAN that announce SMB through mDNS, or whose port 445
+  accepts, and have a share that opens as guest, without a password. Their folders and videos
+  play as the pools' do, with seeking and subtitles, under the same rules: only videos, nothing
+  hidden in any case. The container stays on Docker's bridge: it asks each address of the host's
+  LAN by unicast mDNS and tries its port 445 in the same 1.5 s, names the hosts that the port alone
+  finds by DNS, and reads the shares through libsmbclient (`python3-smbc`, in every recipe). The
+  host's `k1-tv` passes the LAN as `K1_TV_LAN`. NFS is not supported.
+- **The HDMI kiosk on a PC with Intel graphics** (ADR-0513): `tv/Dockerfile.x86` (VA-API on
+  Intel's media driver, Cog's cursor fitted to i915), a branch of the host script for a PC's GPU
+  and sound card, and the PC's host files in `tv/pc/`: Power and a sleep timer suspend the PC,
+  the remote wakes it, and Ubuntu's updates reboot it at 04:00 with an RTC wake. The kiosk
+  refuses YouTube's HDR streams on every display, which Cog cannot show.
 - **An HDMI kiosk for the BPI-F3 and the BPI-W3** (ADR-0510), in `tv/`, outside UNOS's release:
   while a display is connected, a board shows a menu of YouTube TV and of the videos on its pools,
   never the OS console, driven by a BLE air-mouse remote. Cog (WPE WebKit) runs straight on DRM in
@@ -28,7 +41,7 @@ manager, encrypted backup uploads, health checks, CI checks).
   at a reboot, sets an alarm of the PMIC's clock two minutes ahead and powers the board off, so
   that an NVMe drive that hung at a warm reboot gets its power back; without that clock, or when
   the kernel does not take the alarm, the reboot stays a warm one. `uninstall.sh` keeps the hook
-  and names it (ADR-0512).
+  and names it (ADR-0514).
 - **A pool held by its earlier mount**: when a pool's disk went away and came back while an app used
   it, the pool's card names the containers that still hold the old disk, and **Mount…** stops them,
   mounts the pool and starts them again; Mount had failed with "fsconfig() failed: File exists"

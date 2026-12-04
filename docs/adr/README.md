@@ -186,7 +186,7 @@ and this index, and `make check-fast` runs it.
 | [0502](0502-a-power-mode-that-hdparm-reads-without-the-disks-ata-status-is-asked-again-with-smartctl.md) | A power mode that hdparm reads without the disk's ATA status is asked again with smartctl | accepted | 2026-11-25 |
 | [0504](0504-a-pool-mounted-at-the-start-is-mounted-only-when-the-hosts-mounts-show-it.md) | A pool mounted at the start is mounted only when the host's mounts show it | accepted | 2026-11-25 |
 | [0505](0505-a-pool-held-by-its-earlier-mount-is-freed-by-stopping-its-containers-before-the-mount.md) | A pool held by its earlier mount is freed by stopping its containers before the Mount | accepted | 2026-11-25 |
-| [0512](0512-on-a-spacemit-k1-a-reboot-is-a-power-cycle-that-the-pmics-clock-ends-so-that-a-hung-nvme-drive-comes-back.md) | On a SpacemiT K1 a reboot is a power cycle that the PMIC's clock ends, so that a hung NVMe drive comes back | accepted | 2026-12-02 |
+| [0514](0514-on-a-spacemit-k1-a-reboot-is-a-power-cycle-that-the-pmics-clock-ends-so-that-a-hung-nvme-drive-comes-back.md) | On a SpacemiT K1 a reboot is a power cycle that the PMIC's clock ends, so that a hung NVMe drive comes back | accepted | 2026-12-02 |
 
 ## Shares
 
@@ -556,6 +556,8 @@ and this index, and `make check-fast` runs it.
 | [0508](0508-both-boards-run-a-release-from-a-git-checkout-that-update-sh-moves.md) | Both boards run a release from a git checkout that update.sh moves | accepted | 2026-11-28 |
 | [0509](0509-the-w3-starts-unos-with-the-unit-of-install-sh.md) | The W3 starts UNOS with the unit of install.sh | accepted | 2026-11-28 |
 | [0510](0510-the-hdmi-kiosk-runs-cog-on-drm-in-one-container-per-board-built-from-tv.md) | The HDMI kiosk runs Cog on DRM in one container per board, built from tv/ | accepted | 2026-12-03 |
+| [0512](0512-the-kiosks-video-menu-lists-the-lans-smb-shares-that-open-as-guest.md) | The kiosk's video menu lists the LAN's SMB shares that open as guest | accepted | 2026-12-03 |
+| [0513](0513-the-kiosk-also-runs-on-a-pc-with-intel-graphics-which-suspends-itself-while-nothing-plays.md) | The kiosk also runs on a PC with Intel graphics, from Dockerfile.x86, and the PC suspends itself while nothing plays | accepted | 2026-12-04 |
 
 ## Testing
 

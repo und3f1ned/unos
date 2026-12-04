@@ -44,7 +44,7 @@ NFS_EXPORTS_FILE="/etc/exports.d/unos.exports"
 K1_NVME_RULE="/etc/udev/rules.d/60-unos-k1-nvme.rules"
 # The hook of systemd-shutdown that install.sh writes on a SpacemiT K1, which
 # makes a reboot a power cycle that the PMIC's clock ends, so that a hung NVMe
-# drive comes back (configure_spacemit_k1, ADR-0512). It stays with the pools:
+# drive comes back (configure_spacemit_k1, ADR-0514). It stays with the pools:
 # print_completion names it.
 K1_POWER_CYCLE_HOOK="/usr/lib/systemd/system-shutdown/unos-k1-power-cycle.shutdown"
 # UNOS's udev rule of the disks' idle timeouts, which the supervisor writes

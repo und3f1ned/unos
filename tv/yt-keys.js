@@ -17,15 +17,20 @@
 // browser checks a type's parameters. WebKit ignores them and says yes, so YouTube trusts none and
 // serves at most 1080p and 30 fps. Here they are checked: at most the screen's size, 60 fps and
 // 100 Mbit/s, and only the values that mean something; navigator.mediaCapabilities, which WPE
-// lacks, answers the same.
+// lacks, answers the same. No HDR: Cog sends the display no HDR metadata, so that YouTube's HDR
+// streams look washed out on it. YouTube tells them by the codec's transfer characteristics
+// (vp09.PP.LL.DD.CC.cp.tc..., av01.P.LLT.DD.M.CCC.cp.tc...: 16 PQ, 18 HLG) or an eotf.
 (() => {
   if (window.__k1Caps || !window.MediaSource) return;
   Object.defineProperty(window, "__k1Caps", { value: true });
   const its = MediaSource.isTypeSupported.bind(MediaSource);
   const LIMITS = { width: () => screen.width, height: () => screen.height, framerate: () => 60, bitrate: () => 1e8 };
   const VALUES = { "decode-to-texture": ["true", "false"], cryptoblockformat: ["subsample"], experimental: ["allowed"],
-    tunnelmode: ["false"] };
-  const fits = (k, v) => !(LIMITS[k] && !(Number(v) <= LIMITS[k]())) && !(VALUES[k] && !VALUES[k].includes(v));
+    tunnelmode: ["false"], eotf: ["bt709"] };
+  const HDR_TC = ["16", "18"];
+  const hdr = c => { const f = c.trim().split("."); return HDR_TC.includes(f[0] === "vp09" ? f[6] : f[0] === "av01" ? f[7] : ""); };
+  const fits = (k, v) => !(LIMITS[k] && !(Number(v) <= LIMITS[k]())) && !(VALUES[k] && !VALUES[k].includes(v))
+    && !(k === "codecs" && v.split(",").some(hdr));
   const supported = type => its(type) && String(type).split(";").slice(1).every(part => {
     const [k, v = ""] = part.split("=").map(s => s.trim().replace(/^"|"$/g, "").toLowerCase());
     return fits(k, v);
@@ -34,7 +39,8 @@
   if (!navigator.mediaCapabilities) {
     const info = c => {
       const v = c && c.video, t = (v || (c && c.audio) || {}).contentType;
-      const ok = !!t && supported(t) && (!v || ["width", "height", "framerate", "bitrate"].every(k => !(k in v) || fits(k, v[k])));
+      const ok = !!t && supported(t) && (!v || ["width", "height", "framerate", "bitrate"].every(k => !(k in v) || fits(k, v[k])))
+        && !(v && (v.hdrMetadataType || (v.transferFunction && v.transferFunction !== "srgb")));
       return Promise.resolve({ supported: ok, smooth: ok, powerEfficient: ok });
     };
     const caps = { decodingInfo: info, encodingInfo: () => Promise.resolve({ supported: false, smooth: false, powerEfficient: false }) };

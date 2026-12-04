@@ -1434,7 +1434,7 @@ UBUNTU_2404_RISCV64 = ("riscv64", "riscv64", 'ID=ubuntu\nVERSION_ID="24.04"\nVER
 # The compatible of the device tree of a Banana Pi BPI-F3 under the vendor's kernel (ADR-0370).
 SPACEMIT_K1 = "spacemit,k1-x\0"
 # The systemd-shutdown hook that makes a reboot of a SpacemiT K1 a power cycle, and the name of the
-# BPI-F3's PMIC clock under the vendor's kernel, whose alarm powers the board on again (ADR-0512).
+# BPI-F3's PMIC clock under the vendor's kernel, whose alarm powers the board on again (ADR-0514).
 K1_POWER_CYCLE_HOOK = "/usr/lib/systemd/system-shutdown/unos-k1-power-cycle.shutdown"
 K1_PMIC_CLOCK = "spacemit-pmic-rtc spacemit-rtc@spm8821"
 
@@ -2223,7 +2223,7 @@ class TestInstallScript:
         # A warm reboot keeps the K1's M.2 slot powered, and the K1 can neither reset nor power
         # the slot, so an NVMe controller that hung at a reboot stays hung until the power goes:
         # systemd-shutdown runs the hook, which powers the board off with an alarm of the PMIC's
-        # clock that powers it on again (ADR-0512; TestK1PowerCycleHook runs the hook).
+        # clock that powers it on again (ADR-0514; TestK1PowerCycleHook runs the hook).
         # The sandbox has no repository to download, so main stops after configure_spacemit_k1.
         result, _ = _run_install_main(tmp_path, system=DEBIAN_13_RISCV64, compatible=SPACEMIT_K1)
 
@@ -2298,7 +2298,7 @@ class TestInstallScript:
         ids=["pc", "rk3588", "bpi-w3"],
     )
     def test_other_hosts_get_no_shutdown_hook(self, tmp_path, compatible):
-        # Their reboot resets what it should, or they have no clock known to power them on (ADR-0512).
+        # Their reboot resets what it should, or they have no clock known to power them on (ADR-0514).
         result, _ = _run_install_main(tmp_path, compatible=compatible)
 
         assert "Directories created" in self._text(result)
@@ -2308,7 +2308,7 @@ class TestInstallScript:
 
 class TestK1PowerCycleHook:
     """The systemd-shutdown hook that configure_spacemit_k1 of install.sh writes on a SpacemiT K1
-    (ADR-0512), run with sh against a sysfs and a /proc in tmp_path, with stubs of sync, systemctl
+    (ADR-0514), run with sh against a sysfs and a /proc in tmp_path, with stubs of sync, systemctl
     and sleep that log their calls. systemd-shutdown runs every hook of its folder at once, as
     children of one process, with the action as the argument, after the services have stopped and
     the file systems are unmounted or read-only. On a reboot the hook waits for the other hooks,
@@ -3134,7 +3134,7 @@ class TestUninstallScript:
 
     def test_the_completion_names_the_kept_power_cycle_hook_of_a_spacemit_k1(self, tmp_path):
         # The pools stay, and so does the shutdown hook that powers the K1 off and on at a reboot,
-        # so that a hung NVMe drive comes back (ADR-0512).
+        # so that a hung NVMe drive comes back (ADR-0514).
         hook = tmp_path / "unos-k1-power-cycle.shutdown"
         hook.write_text("#!/bin/sh\n")
 

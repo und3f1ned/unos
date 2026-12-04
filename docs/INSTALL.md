@@ -146,7 +146,7 @@ ADR-0456).
   that hangs at the next boot ("QID 0 timeout, disable controller", then
   "probe with driver nvme failed") stays without its pool, and Docker with
   it, until the power goes. `install.sh` adds the hook
-  `/usr/lib/systemd/system-shutdown/unos-k1-power-cycle.shutdown` (ADR-0512):
+  `/usr/lib/systemd/system-shutdown/unos-k1-power-cycle.shutdown` (ADR-0514):
   at a reboot, once the services have stopped and the disks are unmounted, it
   sets an alarm of the PMIC's clock 120 seconds ahead and powers the board
   off, and the alarm powers it on again, so a reboot takes two minutes longer.
