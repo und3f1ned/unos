@@ -5,16 +5,16 @@ pytest==9.2.0
 pytest-asyncio==1.5.0
 # make test measures the coverage of src with them (ADR-0442).
 pytest-cov==7.1.0
-coverage==7.17.3
+coverage==7.17.5
 # make test runs the tests in parallel worker processes (ADR-0383).
 pytest-xdist==3.8.0
 # tests/test_authz.py reads the compose files (also pulled in by uvicorn[standard]).
-PyYAML==6.0.3
+PyYAML==6.0.4
 # Transport for starlette.testclient; Starlette 1.x deprecates using httpx
 # (still a runtime dependency, see requirements.txt) for it.
-httpx2==2.16.0
+httpx2==2.16.2
 # The type information of the runtime dependencies that publish none, for mypy (make lint
 # checks src/ against this environment, ADR-0447).
-types-croniter==6.2.4.20261006
-types-docker==7.2.0.20261102
-types-psutil==7.2.2.20261111
+types-croniter==6.2.4.20261122
+types-docker==7.2.0.20261122
+types-psutil==7.2.2.20261122
