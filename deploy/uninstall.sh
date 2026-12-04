@@ -42,6 +42,11 @@ NFS_EXPORTS_FILE="/etc/exports.d/unos.exports"
 # runs (configure_spacemit_k1, ADR-0370). They stay, as the pools on NVMe do:
 # print_completion names them.
 K1_NVME_RULE="/etc/udev/rules.d/60-unos-k1-nvme.rules"
+# The hook of systemd-shutdown that install.sh writes on a SpacemiT K1, which
+# makes a reboot a power cycle that the PMIC's clock ends, so that a hung NVMe
+# drive comes back (configure_spacemit_k1, ADR-0514). It stays with the pools:
+# print_completion names it.
+K1_POWER_CYCLE_HOOK="/usr/lib/systemd/system-shutdown/unos-k1-power-cycle.shutdown"
 # UNOS's udev rule of the disks' idle timeouts, which the supervisor writes
 # (supervisor/src/storage/spindown.py, ADR-0378): remove_disk_idle_timeouts
 # undoes what UNOS set on the disks it names, then removes it.
@@ -889,6 +894,14 @@ print_completion() {
         echo "under load. To remove it, run:"
         echo "  rm $K1_NVME_RULE /usr/local/sbin/unos-k1-nvme"
         echo "and reboot."
+        echo ""
+    fi
+    if [ -f "$K1_POWER_CYCLE_HOOK" ]; then
+        echo "SpacemiT K1: the shutdown hook $K1_POWER_CYCLE_HOOK keeps making a reboot"
+        echo "a power cycle: the board powers off, and its PMIC's clock powers it on two"
+        echo "minutes later, because after a warm reboot an NVMe drive that hung stays"
+        echo "hung. To remove it, run:"
+        echo "  rm $K1_POWER_CYCLE_HOOK"
         echo ""
     fi
     print_smb_leftovers

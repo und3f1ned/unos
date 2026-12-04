@@ -67,7 +67,10 @@ significant step. Features and their state live in `feature-list.json`, decision
   account. `main` is 7827340 and its tree runs on the dev device.
 - On 2026-11-13 (Log), merged by the owner on 2026-11-15 as #81 (e80e2d5): UNOS for the Banana Pi
   BPI-F3 (SpacemiT K1, riscv64), ADR-0370, ADR-0372 and ADR-0373. The owner's BPI-F3
-  runs the release v0.1.4 since 2026-11-28 (ADR-0508): its checkout made a clean git checkout of
+  runs the release v0.1.4 since 2026-11-28 (ADR-0508), and since 2026-12-02 also the shutdown hook
+  of ADR-0514, written by `configure_spacemit_k1` of the branch `storage.nvme-power-cycle-on-k1`
+  (SD MiB 0.129, then 0.082 for the reviewed hook; its `/opt/unos` stays the release's), so each
+  reboot through systemd powers it off and on (Log): its checkout made a clean git checkout of
   8038359d (SD MiB 41.656), then `deploy/update.sh v0.1.4` pulled its riscv64 images and built
   nothing (7.223); check: OK, also after a reboot. Before it `main` 8038359d (the dashboard's scroll
   bar room, ADR-0506) since 2026-11-25 (SD MiB 3.746 in all; check: OK); b7effb45 (3.945), 53d5dd65 (3.426) and 568bd9c5 (3.883) before it that day.
@@ -1035,6 +1038,35 @@ Open owner actions:
   current `yt-keys.js` built but not yet watched, as its display was on the W3; both with the
   handoff's host script and `k1-media.py`. Next: the owner installs and rebuilds from `tv/`, then
   the reboot checks of both boards and that look (Now, Next 3).
+
+### 2026-12-02: A reboot of a SpacemiT K1 is a power cycle (storage.nvme-power-cycle-on-k1, ADR-0514)
+
+- The F3's Kingston A1000 had twice not answered its probe after a warm reboot (2026-11-24 and
+  2026-12-02: "QID 0 timeout", "probe with driver nvme failed with error -4"), leaving the pool
+  `data` and Docker down; a PCI rescan did not help, a cold power cycle did. `configure_spacemit_k1`
+  of `deploy/install.sh` now writes the systemd-shutdown hook
+  `/usr/lib/systemd/system-shutdown/unos-k1-power-cycle.shutdown`: at a reboot it waits for the
+  other hooks (at most 30 s, zombies counted as ended), syncs, sets the alarm of the PMIC's clock
+  (`spacemit-pmic-rtc`) 120 s ahead and runs `systemctl poweroff --force --force`; otherwise, or
+  when the kernel does not take the alarm, the reboot stays warm. `uninstall.sh` keeps it and names
+  it. The owner chose the margin (120 s, after the review showed 60 s too short for a drive that
+  stops answering during the shutdown), every K1, and that uninstall keeps the hook.
+- On the F3, the hook written by the branch's `configure_spacemit_k1` sourced without `main`
+  (SD MiB 0.129 and 0.082), then three `systemctl reboot`s at the owner's word for each: each
+  powered the board off and on by itself, SMART Power Cycles 1,561 → 1,562 → 1,563 → 1,564 with
+  Unsafe Shutdowns at 108, the pool mounted, Docker and UNOS up, `check.sh` OK. The kernel started
+  145 s after the request with 120 s of margin; SSH about 6 minutes after it.
+- Review in a fresh context: three RISKs and four NITs, all fixed (the entry's notes). Left, with
+  the reason: the board stays off if the kernel's device shutdown outlasts 120 s or the PMIC does
+  not power it on; no drive hung during the tests, so the hook never power-cycled a hung one.
+- Seen beside it, not this change's: after each power cycle the F3's system clock was about
+  343 s behind its RTC, which was right, until systemd-timesyncd synchronized (6.5 minutes after
+  the shutdown, its IPv6 servers timing out first). `fake-hwclock-load` set the clock back to the
+  time `/etc/fake-hwclock.data` saved at the shutdown, after the kernel had set it from the RTC:
+  the board's `/usr/sbin/fake-hwclock` loads when `[ "$FORCE"x = "false"x ] || [ $NOW_SEC -le
+  $SAVED_SEC ]`, so always under its default `FORCE=false`. Warm reboots lose their own minutes
+  the same way. The power schedule (ADR-0407) refuses an RTC more than 5 minutes from the system
+  clock until then.
 
 ### 2026-11-28: Both boards run the release v0.1.4 (ADR-0508)
 

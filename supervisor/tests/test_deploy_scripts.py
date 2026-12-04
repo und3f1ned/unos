@@ -1433,6 +1433,10 @@ DEBIAN_13_RISCV64 = ("riscv64", "riscv64", 'ID=debian\nVERSION_ID="13"\nVERSION_
 UBUNTU_2404_RISCV64 = ("riscv64", "riscv64", 'ID=ubuntu\nVERSION_ID="24.04"\nVERSION_CODENAME=noble\n')
 # The compatible of the device tree of a Banana Pi BPI-F3 under the vendor's kernel (ADR-0370).
 SPACEMIT_K1 = "spacemit,k1-x\0"
+# The systemd-shutdown hook that makes a reboot of a SpacemiT K1 a power cycle, and the name of the
+# BPI-F3's PMIC clock under the vendor's kernel, whose alarm powers the board on again (ADR-0514).
+K1_POWER_CYCLE_HOOK = "/usr/lib/systemd/system-shutdown/unos-k1-power-cycle.shutdown"
+K1_PMIC_CLOCK = "spacemit-pmic-rtc spacemit-rtc@spm8821"
 
 
 def _run_install_main(tmp_path, *scenario, docker_installed=True, system=DEBIAN_12_ARM64, compatible=None):
@@ -1475,7 +1479,8 @@ def _run_install_main(tmp_path, *scenario, docker_installed=True, system=DEBIAN_
         (bin_dir / name).write_text(body)
         (bin_dir / name).chmod(0o755)
     paths = ["/etc/os-release", "/etc/apt", "/mnt/pools", "/etc/unos", "/etc/samba", "/etc/systemd/system",
-             "/proc/device-tree/compatible", "/etc/udev/rules.d", "/usr/local/sbin", "/var/lib/unos"]
+             "/proc/device-tree/compatible", "/etc/udev/rules.d", "/usr/local/sbin", "/var/lib/unos",
+             "/usr/lib/systemd/system-shutdown"]
     lib = _install_lib(tmp_path, paths)
 
     result = subprocess.run(
@@ -2214,6 +2219,19 @@ class TestInstallScript:
             assert (sys / "class" / "nvme" / f"nvme{n}" / "power" / "pm_qos_latency_tolerance_us").read_text() == "0\n"
             assert (sys / "devices" / pci / "link" / "l1_aspm").read_text() == "0\n"
 
+    def test_on_a_spacemit_k1_a_reboot_becomes_a_power_cycle(self, tmp_path):
+        # A warm reboot keeps the K1's M.2 slot powered, and the K1 can neither reset nor power
+        # the slot, so an NVMe controller that hung at a reboot stays hung until the power goes:
+        # systemd-shutdown runs the hook, which powers the board off with an alarm of the PMIC's
+        # clock that powers it on again (ADR-0514; TestK1PowerCycleHook runs the hook).
+        # The sandbox has no repository to download, so main stops after configure_spacemit_k1.
+        result, _ = _run_install_main(tmp_path, system=DEBIAN_13_RISCV64, compatible=SPACEMIT_K1)
+
+        hook = tmp_path / "usr-lib-systemd-system-shutdown" / "unos-k1-power-cycle.shutdown"
+        assert os.access(hook, os.X_OK)
+        assert hook.read_text().startswith("#!/bin/sh\n")
+        assert "SpacemiT K1: a reboot powers the board off and its PMIC's clock powers it on" in self._text(result)
+
     def test_on_armv7_only_the_supervisor_is_built_beside_a_loaded_web_ui_image(self, tmp_path):
         # The web UI's build tools publish no binaries for linux/arm with musl (ADR-0456): the image
         # of an ARMv7 host comes from another machine, and install.sh builds the supervisor alone.
@@ -2273,6 +2291,204 @@ class TestInstallScript:
         assert not [call for call in calls if call.startswith("udevadm") or "fstrim" in call]
         assert not (tmp_path / "etc-udev-rules.d").exists()
         assert not (tmp_path / "usr-local-sbin").exists()
+
+    @pytest.mark.parametrize(
+        "compatible",
+        [None, "rockchip,rk3588-evb1-v10\0rockchip,rk3588\0", "rockchip,rk3588-armsom-w3\0rockchip,rk3588\0"],
+        ids=["pc", "rk3588", "bpi-w3"],
+    )
+    def test_other_hosts_get_no_shutdown_hook(self, tmp_path, compatible):
+        # Their reboot resets what it should, or they have no clock known to power them on (ADR-0514).
+        result, _ = _run_install_main(tmp_path, compatible=compatible)
+
+        assert "Directories created" in self._text(result)
+        assert not (tmp_path / "usr-lib-systemd-system-shutdown").exists()
+        assert "power cycle" not in self._text(result) and "PMIC" not in self._text(result)
+
+
+class TestK1PowerCycleHook:
+    """The systemd-shutdown hook that configure_spacemit_k1 of install.sh writes on a SpacemiT K1
+    (ADR-0514), run with sh against a sysfs and a /proc in tmp_path, with stubs of sync, systemctl
+    and sleep that log their calls. systemd-shutdown runs every hook of its folder at once, as
+    children of one process, with the action as the argument, after the services have stopped and
+    the file systems are unmounted or read-only. On a reboot the hook waits for the other hooks,
+    syncs, sets the alarm of the PMIC's clock 120 seconds ahead and powers the board off; without
+    that clock or an alarm that the kernel took, the reboot stays a reboot. The stub of systemctl
+    returns, as the real one does only when the power-off failed, so the hook then takes the alarm
+    back."""
+
+    NOW = 1796239614
+    # A hook beside this one, as /proc/<pid>/stat shows it.
+    SIBLING = 4242
+
+    @classmethod
+    def _run(cls, tmp_path, action="reboot", *, compatible=SPACEMIT_K1, clocks=(("rtc0", K1_PMIC_CLOCK),),
+             wakealarm="file", since_epoch=str(NOW), children=None):
+        """The hook with `action` as its argument. `clocks` are the RTCs of the sysfs (folder,
+        name), each with `since_epoch` and a wakealarm that is an empty file ("file"), a folder,
+        which refuses every write ("folder"), or /dev/null, which takes them and shows nothing
+        ("null"). `children` is None (the kernel lists no children of the hook's parent) or the
+        other hooks as the kernel lists them beside the hook itself: for each, its state ("S"
+        running, "Z" ended and not yet reaped) and the seconds it still runs, after which the stub
+        of sleep turns it into a zombie; each call of sleep also moves every clock one second on.
+        Returns the result, the calls and the sysfs folder."""
+        script = _script_heredoc((REPO_ROOT / "deploy" / "install.sh").read_text(), K1_POWER_CYCLE_HOOK)
+        assert (script.count("/sys/"), script.count("/proc/")) == (1, 3)
+        sys, proc, bin_dir = tmp_path / "sys", tmp_path / "proc", tmp_path / "bin"
+        hook = tmp_path / "hook"
+        hook.write_text(script.replace("/sys/", f"{sys}/").replace("/proc/", f"{proc}/"))
+        for folder, name in clocks:
+            clock = sys / "class" / "rtc" / folder
+            clock.mkdir(parents=True)
+            (clock / "name").write_text(f"{name}\n")
+            (clock / "since_epoch").write_text(f"{since_epoch}\n")
+            if wakealarm == "file":
+                (clock / "wakealarm").write_text("")
+            elif wakealarm == "folder":
+                (clock / "wakealarm").mkdir()
+            else:
+                (clock / "wakealarm").symlink_to(os.devnull)
+        (proc / "device-tree").mkdir(parents=True)
+        if compatible is not None:
+            (proc / "device-tree" / "compatible").write_text(compatible)
+        # The hook's parent is this process; the wrapper below lists the hook first, running, as the
+        # kernel does.
+        listing = proc / str(os.getpid()) / "task" / str(os.getpid()) / "children"
+        others, ends = "", ""
+        if children is not None:
+            listing.parent.mkdir(parents=True)
+            for n, (state, seconds) in enumerate(children):
+                pid = cls.SIBLING + n
+                (proc / str(pid)).mkdir()
+                (proc / str(pid) / "stat").write_text(f"{pid} (other hook) {state} {os.getpid()} 0 0\n")
+                others += f"{pid} "
+                ends += f"{pid}:{seconds} "
+        log = tmp_path / "calls"
+        log.write_text("")
+        bin_dir.mkdir()
+        alarms = 'alarms=""\nfor clock in "$SYS"/class/rtc/*; do alarms="$alarms $(cat "$clock/wakealarm" 2> /dev/null)"; done\n'
+        (bin_dir / "sync").write_text(f'#!/bin/sh\n{alarms}echo "sync alarms:$alarms" >> "$LOG"\n')
+        (bin_dir / "systemctl").write_text(f'#!/bin/sh\n{alarms}echo "systemctl $* alarms:$alarms" >> "$LOG"\n')
+        (bin_dir / "sleep").write_text(
+            '#!/bin/sh\necho "sleep $*" >> "$LOG"\n'
+            'for clock in "$SYS"/class/rtc/*; do echo $(($(cat "$clock/since_epoch") + 1)) > "$clock/since_epoch"; done\n'
+            'n=$(grep -c ^sleep "$LOG")\n'
+            'for end in $ENDS; do\n'
+            '    [ "$n" -lt "${end#*:}" ] || echo "${end%:*} (other hook) Z 1 0 0" > "$PROC/${end%:*}/stat"\n'
+            'done\n'
+        )
+        for name in ("sync", "systemctl", "sleep"):
+            (bin_dir / name).chmod(0o755)
+
+        result = subprocess.run(
+            ["sh", "-c", '[ -d "${LISTING%/*}" ] && printf "%s %s" "$$" "$OTHERS" > "$LISTING" && mkdir "$PROC/$$" && '
+             'echo "$$ (hook) R $PPID 0 0" > "$PROC/$$/stat"; exec sh "$0" "$@"',
+             str(hook), action],
+            env={**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}", "LOG": str(log), "SYS": str(sys),
+                 "PROC": str(proc), "LISTING": str(listing), "OTHERS": others, "ENDS": ends},
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        return result, log.read_text().splitlines(), sys
+
+    @staticmethod
+    def _wakealarm(sys, folder="rtc0"):
+        return (sys / "class" / "rtc" / folder / "wakealarm").read_text()
+
+    def test_a_reboot_sets_the_alarm_of_the_pmic_clock_and_powers_off(self, tmp_path):
+        result, calls, sys = self._run(tmp_path, children=())
+
+        assert (result.returncode, result.stderr) == (0, "")
+        # What is left to write goes before the alarm, in the clock's own seconds; --force twice
+        # powers off at once, through reboot(2), without the service manager.
+        assert calls == ["sync alarms: ", f"systemctl poweroff --force --force alarms: {self.NOW + 120}"]
+        # The stub returned: the power-off failed, and the reboot goes on without the alarm.
+        assert self._wakealarm(sys) == "0\n"
+
+    def test_the_pmic_clock_is_found_beside_another_clock(self, tmp_path):
+        result, calls, sys = self._run(tmp_path, clocks=(("rtc0", "rtc-pcf8563 1-0051"), ("rtc1", K1_PMIC_CLOCK)))
+
+        assert (result.returncode, result.stderr) == (0, "")
+        assert calls == ["sync alarms:  ", f"systemctl poweroff --force --force alarms:  {self.NOW + 120}"]
+        assert self._wakealarm(sys, "rtc0") == ""
+
+    @pytest.mark.parametrize("action", ["poweroff", "halt", "kexec"])
+    def test_other_actions_go_on_as_they_are(self, tmp_path, action):
+        result, calls, sys = self._run(tmp_path, action)
+
+        assert (result.returncode, result.stderr) == (0, "")
+        assert calls == [] and self._wakealarm(sys) == ""
+
+    @pytest.mark.parametrize(
+        "compatible", [None, "rockchip,rk3588-armsom-w3\0rockchip,rk3588\0"], ids=["no-device-tree", "rk3588"],
+    )
+    def test_elsewhere_a_reboot_stays_a_reboot(self, tmp_path, compatible):
+        # A system disk moved from a K1 to another board; a PC has no device tree, and the hook
+        # says nothing on its console.
+        result, calls, sys = self._run(tmp_path, compatible=compatible)
+
+        assert (result.returncode, result.stderr) == (0, "")
+        assert calls == [] and self._wakealarm(sys) == ""
+
+    @pytest.mark.parametrize(
+        "clocks", [(), (("rtc0", "rtc-pcf8563 1-0051"),), (("rtc0", "spacemit-rtc d4010000.rtc"),)],
+        ids=["no-clock", "another-clock", "the-socs-clock"],
+    )
+    def test_without_the_pmic_clock_a_reboot_stays_a_reboot(self, tmp_path, clocks):
+        # A clock of the SoC or of another chip loses its power with the board, or is not known to
+        # power it on: the board would stay off.
+        result, calls, sys = self._run(tmp_path, clocks=clocks)
+
+        assert (result.returncode, result.stderr) == (0, "")
+        assert calls == []
+        assert [self._wakealarm(sys, folder) for folder, _ in clocks] == ["" for _ in clocks]
+
+    @pytest.mark.parametrize("since_epoch", ["", "1796239614.5"], ids=["empty", "not-a-number"])
+    def test_without_the_clocks_time_a_reboot_stays_a_reboot(self, tmp_path, since_epoch):
+        result, calls, sys = self._run(tmp_path, since_epoch=since_epoch)
+
+        assert (result.returncode, result.stderr) == (0, "")
+        assert calls == ["sync alarms: "] and self._wakealarm(sys) == ""
+
+    @pytest.mark.parametrize("wakealarm", ["folder", "null"], ids=["refused", "not-shown"])
+    def test_without_an_alarm_that_the_kernel_took_a_reboot_stays_a_reboot(self, tmp_path, wakealarm):
+        result, calls, _ = self._run(tmp_path, wakealarm=wakealarm)
+
+        assert (result.returncode, result.stderr) == (0, "")
+        assert [call for call in calls if call.startswith("systemctl")] == []
+
+    def test_the_other_hooks_end_before_the_alarm_is_set(self, tmp_path):
+        # mdadm.shutdown waits until the md arrays are clean, beside this hook.
+        result, calls, _ = self._run(tmp_path, children=(("S", 2),))
+
+        assert (result.returncode, result.stderr) == (0, "")
+        assert calls == ["sleep 1", "sleep 1", "sync alarms: ",
+                         f"systemctl poweroff --force --force alarms: {self.NOW + 2 + 120}"]
+
+    def test_a_hook_that_ended_and_waits_to_be_reaped_is_not_waited_for(self, tmp_path):
+        # The parent reaps its children one by one: one that ended may still be listed.
+        result, calls, _ = self._run(tmp_path, children=(("Z", 0), ("S", 1)))
+
+        assert (result.returncode, result.stderr) == (0, "")
+        assert calls == ["sleep 1", "sync alarms: ", f"systemctl poweroff --force --force alarms: {self.NOW + 1 + 120}"]
+
+    def test_a_hook_that_does_not_end_is_waited_for_30_seconds(self, tmp_path):
+        result, calls, _ = self._run(tmp_path, children=(("S", 1000),))
+
+        assert (result.returncode, result.stderr) == (0, "")
+        assert calls == ["sleep 1"] * 30 + [
+            "sync alarms: ", f"systemctl poweroff --force --force alarms: {self.NOW + 30 + 120}"]
+
+    @pytest.mark.parametrize("children", [(), None], ids=["only-itself", "no-list"])
+    def test_with_no_other_hook_listed_it_does_not_wait(self, tmp_path, children):
+        # The kernel lists the hook itself among its parent's children; a kernel without the list
+        # shows no other hook.
+        result, calls, _ = self._run(tmp_path, children=children)
+
+        assert (result.returncode, result.stderr) == (0, "")
+        assert calls == ["sync alarms: ", f"systemctl poweroff --force --force alarms: {self.NOW + 120}"]
 
 
 class TestInstallTakesTheNewestRelease:
@@ -2915,6 +3131,19 @@ class TestUninstallScript:
         assert rule.exists() and calls == []
         assert f"SpacemiT K1: the udev rule {rule} keeps turning off the power saving" in self._text(result)
         assert "fstrim" not in result.stdout
+
+    def test_the_completion_names_the_kept_power_cycle_hook_of_a_spacemit_k1(self, tmp_path):
+        # The pools stay, and so does the shutdown hook that powers the K1 off and on at a reboot,
+        # so that a hung NVMe drive comes back (ADR-0514).
+        hook = tmp_path / "unos-k1-power-cycle.shutdown"
+        hook.write_text("#!/bin/sh\n")
+
+        result, calls, _ = self._run(tmp_path, f'K1_POWER_CYCLE_HOOK="{hook}"; print_completion')
+
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert hook.exists() and calls == []
+        assert f"SpacemiT K1: the shutdown hook {hook} keeps making a reboot a power cycle" in self._text(result)
+        assert f"  rm {hook}\n" in result.stdout
 
     def test_the_completion_names_the_kept_accounts_and_how_to_remove_them(self, tmp_path):
         result, _, _ = self._run(tmp_path, "remove_samba_passwords; print_completion")
