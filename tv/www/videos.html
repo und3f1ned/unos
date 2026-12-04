@@ -19,11 +19,14 @@
   </div>
 </div>
 <script>
-// The pool browser and player of k1-tv: k1-media.py lists the folders and serves the files.
+// The browser and player of k1-tv's videos, of the pools and of the network's shares (ADR-0512):
+// k1-media.py lists the folders and serves the files. A path is a folder of the pools (data/Movies),
+// or of the network: // its hosts, //ADDRESS a host's shares, //ADDRESS/SHARE/... their folders.
 const $ = id => document.getElementById(id);
 const enc = p => p.split("/").map(encodeURIComponent).join("/");
 const store = { get: k => JSON.parse(localStorage.getItem(k) || "null"), set: (k, v) => localStorage.setItem(k, JSON.stringify(v)) };
-let path = store.get("k1-path") || "", entries = [], sel = 0, playing = null, osdTimer = 0, saved = 0;
+const NET = "//";
+let path = store.get("k1-path") || "", where = [], entries = [], sel = 0, playing = null, osdTimer = 0, saved = 0;
 
 function fmt(s) {
   if (!isFinite(s)) return "–";
@@ -32,23 +35,48 @@ function fmt(s) {
 }
 function size(b) { return b > 1e9 ? (b / 1e9).toFixed(1) + " ГБ" : Math.round(b / 1e6) + " МБ"; }
 
-async function open(p, selectName) {
-  const r = await fetch("/api/list?path=" + encodeURIComponent(p));
-  if (!r.ok) { if (p) return open("", null); entries = []; }
-  else { const j = await r.json(); path = j.path; entries = j.entries; }
+// The path of an entry of the folder shown: the server's for a host, else the folder's and its name.
+const child = e => e.path ?? (path ? path + "/" + e.name : e.name);
+// The folder above a path: the pools' root above the network's list, which is above its hosts.
+function parent(p) {
+  if (p === NET) return "";
+  const i = p.lastIndexOf("/");
+  return p.startsWith(NET) ? (i < NET.length ? NET : p.slice(0, i)) : (i < 0 ? "" : p.slice(0, i));
+}
+let opening = 0;
+async function open(p, select) {
+  const n = ++opening;  // a later open wins over one still waiting for its list
+  if (p === NET) {  // the search takes a few seconds: nothing of the folder before it can be chosen meanwhile
+    path = NET; where = []; entries = []; sel = 0; render();
+    $("list").innerHTML = '<li class="empty">Ищу сетевые папки…</li>';
+  }
+  let j = null;
+  try {
+    const r = await fetch("/api/list?path=" + encodeURIComponent(p));
+    if (r.ok) j = await r.json();
+  } catch (err) { console.log("k1-video: list", JSON.stringify(p), err.message); }
+  if (n !== opening) return;
+  if (!j) { if (p) return open(parent(p), p); path = ""; entries = []; where = []; }  // gone: the folder above it
+  else { path = j.path; where = j.where; entries = j.entries; }
+  if (!path) entries = [{ name: "Сеть", dir: true, net: true, path: NET }, ...entries];
   store.set("k1-path", path);
   console.log("k1-video: folder", JSON.stringify(path), entries.length, "entries");
-  sel = Math.max(0, entries.findIndex(e => e.name === (selectName ?? store.get("k1-sel:" + path))));
+  sel = Math.max(0, entries.findIndex(e => child(e) === (select ?? store.get("k1-sel:" + path))));
   render();
 }
 function render() {
-  $("where").innerHTML = path ? "Видео / <b></b>" : "<b>Видео</b>";
-  if (path) $("where").querySelector("b").textContent = path.split("/").join(" / ");
+  const names = path.startsWith(NET) ? ["Сеть", ...where] : where;
+  $("where").innerHTML = names.length ? "Видео / <b></b>" : "<b>Видео</b>";
+  if (names.length) $("where").querySelector("b").textContent = names.join(" / ");
   const ul = $("list"); ul.innerHTML = "";
-  if (!entries.length) { ul.innerHTML = '<li class="empty">Здесь нет папок и видео</li>'; return; }
+  if (!entries.length) {
+    ul.innerHTML = `<li class="empty">${path === NET ? "Сетевых папок без пароля не найдено" : "Здесь нет папок и видео"}</li>`;
+    return;
+  }
   entries.forEach((e, n) => {
     const li = document.createElement("li");
-    li.innerHTML = `<span>${e.dir ? "📁" : "🎞"}</span><span class="name"></span><span class="meta">${e.dir ? "" : size(e.size)}</span>`;
+    const icon = e.net ? "🖧" : e.host ? "🖥" : e.dir ? "📁" : "🎞";
+    li.innerHTML = `<span>${icon}</span><span class="name"></span><span class="meta">${e.size == null ? "" : size(e.size)}</span>`;
     li.querySelector(".name").textContent = e.name;
     if (n === sel) li.className = "sel";
     li.addEventListener("click", () => { move(n - sel); enter(); });  // the air mouse
@@ -62,16 +90,15 @@ function move(d) {
   lis[sel]?.classList.remove("sel");
   sel = Math.min(entries.length - 1, Math.max(0, sel + d));
   lis[sel].classList.add("sel"); lis[sel].scrollIntoView({ block: "nearest" });
-  store.set("k1-sel:" + path, entries[sel].name);
+  store.set("k1-sel:" + path, child(entries[sel]));
 }
 function up() {
   if (!path) { location.href = "/"; return; }
-  const parts = path.split("/"), name = parts.pop();
-  open(parts.join("/"), name);
+  open(parent(path), path);
 }
 function enter() {
   const e = entries[sel]; if (!e) return;
-  if (e.dir) open(path ? path + "/" + e.name : e.name, null); else play(sel);
+  if (e.dir) open(child(e), null); else play(sel);
 }
 
 // the player
@@ -85,8 +112,8 @@ function osd(show = true) {
 }
 function message(text, ms = 3000) { $("msg").textContent = text; if (ms) setTimeout(() => { if ($("msg").textContent === text) $("msg").textContent = ""; }, ms); }
 function play(n) {
-  const e = entries[n]; sel = n; store.set("k1-sel:" + path, e.name);
-  const rel = path ? path + "/" + e.name : e.name;
+  const e = entries[n]; sel = n; store.set("k1-sel:" + path, child(e));
+  const rel = child(e);
   playing = { rel, name: e.name };
   video.innerHTML = "";
   video.src = "/media/" + enc(rel);

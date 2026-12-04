@@ -1,0 +1,19 @@
+# syntax=docker/dockerfile:1
+# Test only: k1/shot, a screenshot of what a PC with Intel graphics shows, read through the GPU
+# (drm-shot-egl.c), so that i915's tiled and compressed framebuffers read right.
+#   docker run --rm --privileged -v /srv/k1-tv/shots:/out k1/shot /out/NAME.ppm [SCALE]
+FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS build
+ARG DEBIAN_FRONTEND=noninteractive
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends gcc libc6-dev pkgconf libegl-dev libgles-dev libgbm-dev libdrm-dev \
+ && rm -rf /var/lib/apt/lists/*
+COPY drm-shot-egl.c /src/
+RUN gcc -O2 -Wall -Werror -o /src/drm-shot-egl /src/drm-shot-egl.c $(pkg-config --cflags --libs egl glesv2 gbm libdrm)
+
+FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
+ARG DEBIAN_FRONTEND=noninteractive
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends libegl1 libegl-mesa0 libgles2 libgbm1 libgl1-mesa-dri libdrm2 \
+ && rm -rf /var/lib/apt/lists/*
+COPY --from=build /src/drm-shot-egl /usr/local/bin/
+ENTRYPOINT ["drm-shot-egl"]

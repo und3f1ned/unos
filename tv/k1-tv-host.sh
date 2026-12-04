@@ -1,12 +1,14 @@
 #!/bin/bash
 # k1-tv: the k1/cog image (a menu of YouTube TV and the pools' videos) on the HDMI display while
-# one is connected: the BPI-F3's (Dockerfile) or the BPI-W3's (Dockerfile.rk3588, either port).
+# one is connected: the BPI-F3's (Dockerfile), the BPI-W3's (Dockerfile.rk3588, either port) or a PC's
+# with Intel graphics (Dockerfile.x86).
 #   k1-tv console-off   unbind the framebuffer console, so that the display shows only the player
 #   k1-tv console-on    bind it again
 #   k1-tv watch         every 2 s: HDMI connected starts the container, disconnected stops it (another
 #                       port connected instead starts it again);
 #                       a container that exits while connected, or input devices that change
-#                       (a remote's dongle plugged in), start it again
+#                       (a remote's dongle plugged in), start it again; on a PC, no display (K1_TV_SLEEP_AFTER)
+#                       or nothing played and no key (K1_TV_IDLE_SLEEP) for that long suspends the host
 #   k1-tv stop          stop the container
 # Installed as /usr/local/sbin/k1-tv, run by k1-tv.service. With it, k1-tv-power.rules as
 # /etc/udev/rules.d/72-k1-tv-power.rules: a remote's Power turns the screen off (k1-keys.py), not
@@ -18,13 +20,29 @@ DATA=${K1_TV_DATA:-/mnt/pools/data/apps/k1-cog/data}
 MEDIA=${K1_TV_MEDIA:-/mnt/pools}  # the videos: read-only in the player, without what it hides
 MEDIA=${MEDIA%/}
 BY=/dev/dri/by-path
+# A PC's (k1-tv.service.d), with nobody logged in (an SSH session): no display connected for
+# SLEEP_AFTER seconds (unplugged, the TV's mains off), or nothing played (no sound card's PCM
+# running) and no key or move of a remote (k1-keys.py: $DATA/input) for IDLE_SLEEP seconds, and the
+# host suspends; a key of the remote wakes it. A TV in standby is no sign: the kitchen's SHARP keeps
+# HDMI's hot plug, EDID and HDCP as when on, and drops the hot plug for a few seconds only now and
+# then, and a remote's Power for the TV is IR, which the PC does not get. After the start and after
+# a wake, the display gets at least WAKE_GRACE.
+SLEEP_AFTER=${K1_TV_SLEEP_AFTER:-}
+IDLE_SLEEP=${K1_TV_IDLE_SLEEP:-}
+WAKE_GRACE=60
 
 log() { echo "k1-tv: $*"; }
 
 console() { # console 0|1
+  local fb
   for v in /sys/class/vtconsole/vtcon*; do
     grep -q "frame buffer" "$v/name" 2>/dev/null && echo "$1" > "$v/bind"
   done
+  # The framebuffer keeps the console's last text, and the display shows it again whenever no player
+  # holds it (between two containers, after a wake): black instead
+  if [ "$1" = 0 ]; then
+    for fb in /dev/fb[0-9]*; do [ -c "$fb" ] && cat /dev/zero > "$fb" 2>/dev/null; done
+  fi
   return 0 # no framebuffer console is no failure: the service must not restart over it
 }
 
@@ -34,6 +52,14 @@ inputs() { echo /dev/input/event*; }
 
 # The HDMI connector that is connected (its status file), or nothing
 connected() { grep -l '^connected' /sys/class/drm/card*-HDMI-A-*/status 2>/dev/null | head -1; }
+
+# The host's IPv4 address and prefix on the interface of its default route (192.0.2.5/24), or
+# nothing: k1-media.py searches that LAN for the SMB shares that open as guest (ADR-0512).
+lan() {
+  local dev
+  dev=$(ip -4 route show default 2>/dev/null | awk '{for (i = 1; i < NF; i++) if ($i == "dev") { print $(i + 1); exit }}')
+  [ -z "$dev" ] || ip -4 -o addr show dev "$dev" scope global 2>/dev/null | awk '{print $4; exit}'
+}
 
 # HIDE: the --tmpfs arguments that cover what the player does not show (k1-media.py), each folder
 # under an empty read-only tmpfs, so that the pages, which run without WebKit's sandbox, read none of
@@ -63,7 +89,7 @@ hidden() {
 }
 
 start() {
-  local disp gpu render port _
+  local disp gpu render port n sound _
   hidden || return 1
   if [ -e /dev/mpp_service ]; then
     # The RK3588 (the BPI-W3): the display's nodes, the Mali GPU (kbase, with its firmware built
@@ -73,6 +99,16 @@ start() {
     set -- --device "$(readlink -f $BY/platform-display-subsystem-card)" \
       --device "$(readlink -f $BY/platform-display-subsystem-render)" --device /dev/mali0 \
       --device /dev/mpp_service --device /dev/rga --device /dev/dma_heap -e K1_TV_SOUND=rockchiphdmi$((${port:-1} - 1))
+  elif compgen -G "$BY/pci-*-card" >/dev/null; then
+    # A PC (Dockerfile.x86: Intel graphics): the GPU's display and render nodes, VA-API decoding on
+    # the render node. The sound: K1_TV_PC_SOUND (card,device, such as a USB adapter's Audio,0)
+    # while that card is there, else the HDMI of Intel's HD Audio card (PCH: its first HDMI PCM,
+    # device 3, is the port the display is on). Power is the host's: logind suspends the PC
+    # (k1-tv-pc-power.conf), and the container leaves the key alone.
+    for n in "$BY"/pci-*; do set -- "$@" --device "$(readlink -f "$n")"; done
+    sound=${K1_TV_PC_SOUND:-}
+    grep -q "\[${sound%%,*} *\]" /proc/asound/cards 2>/dev/null || sound=PCH,3
+    set -- "$@" -e K1_TV_POWER=host -e K1_TV_SOUND="$sound"
   else
     # The K1 (the BPI-F3). The GPU's primary node read-only: WebKit needs to see it with the
     # render node, and Cog, unable to open it, takes the display's node.
@@ -88,16 +124,38 @@ start() {
   docker rm -f "$NAME" >/dev/null 2>&1
   docker run -d --rm --name "$NAME" --log-opt max-size=5m --log-opt max-file=2 --ulimit core=0 --shm-size 256m \
     "$@" --device /dev/snd --device /dev/input -v /run/udev:/run/udev:ro -v "$DATA:/data" -v "$MEDIA:/media:ro" \
-    -e WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1 "$IMAGE" >/dev/null
+    -e WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1 -e "K1_TV_LAN=$(lan)" "$IMAGE" >/dev/null
 }
 
+# A reboot scheduled within 10 minutes (unattended-upgrades' at 04:00, which k1-tv-reboot-wake wakes
+# the PC for): no suspend before it
+reboot_soon() {
+  local usec
+  usec=$(sed -n 's/^USEC=//p' /run/systemd/shutdown/scheduled 2>/dev/null)
+  [ -n "$usec" ] && [ $((usec / 1000000 - $(date +%s))) -lt 600 ]
+}
+
+# A sound card plays (the player's, through ALSA)
+playing() { grep -qs '^state: RUNNING' /proc/asound/card*/pcm*p/sub*/status; }
+
 watch() {
-  local st prev=- now next=0 seen=""
+  local st prev=- now next=0 seen="" gone woke last active t why
   mkdir -p "$DATA"
+  gone=$(date +%s) woke=$gone last=$gone active=$gone
   while :; do
     st=$(connected)
     now=$(date +%s)
+    # The clock jumped by more than a turn of the loop takes: back from a suspend, whose grace
+    # counts from here, since systemctl suspend returns before the host sleeps. A slow start
+    # reads the same, and only puts off a suspend.
+    [ $((now - last)) -le 10 ] || woke=$now active=$now
+    last=$now
+    if [ -n "$IDLE_SLEEP" ]; then
+      playing && active=$now
+      t=$(stat -c %Y "$DATA/input" 2>/dev/null) && [ "$t" -gt "$active" ] && active=$t
+    fi
     if [ -n "$st" ]; then
+      gone=$now
       if [ "$st" != "$prev" ]; then
         log "HDMI connected ($(basename "$(dirname "$st")")), starting"; start || log "start failed"
         seen=$(inputs); next=$((now + 10))
@@ -111,6 +169,17 @@ watch() {
       fi
     elif [ -n "$prev" ]; then  # just disconnected, or a container left from before
       running && { log "HDMI disconnected, stopping"; docker stop -t 5 "$NAME" >/dev/null; }
+    fi
+    why=""
+    if [ -n "$SLEEP_AFTER" ] && [ -z "$st" ] && [ $((now - gone)) -ge "$SLEEP_AFTER" ]; then
+      why="no display for $((now - gone)) s"
+    elif [ -n "$IDLE_SLEEP" ] && [ $((now - active)) -ge "$IDLE_SLEEP" ]; then
+      why="nothing played and no key for $((now - active)) s"
+    fi
+    if [ -n "$why" ] && [ $((now - woke)) -ge "$WAKE_GRACE" ] && [ -z "$(who)" ] && ! reboot_soon; then
+      log "$why, suspending"
+      systemctl suspend || log "suspend failed"
+      woke=$(date +%s) last=$woke active=$woke
     fi
     prev=$st
     sleep 2

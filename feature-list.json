@@ -6047,6 +6047,55 @@
         "ADR-0013"
       ],
       "notes": "Built 2026-11-29 to 2026-12-03 on both boards from sources that lived in a session's scratch folder and in the boards' build folders /mnt/pools/data/apps/k1-cog/build; they came into the repository as tv/ on 2026-12-03, at the owner's word (ADR-0510). The changes against what the boards build: the base images pinned by tag and digest (ADR-0305), which the boards' builds took from the tags debian:trixie-slim and bianbu:2.3.5, so the next build there may start from a newer base than the image that runs now, and the build arguments that named them removed; lint fixes for ruff and shellcheck (imports one per line, files opened with with, a lambda made a def, a parenthesised and, two shellcheck directives, the test tools reflowed, and a docstring note in drm-shot.py); one comment of k1-tv.sh in English; and, from three reviews in a fresh context (ADR-0017), changes of behaviour that no board runs yet (ADR-0511): k1-tv-host.sh covers every folder named .*, apps, lost+found, restore_* or restored-* down to four levels below the pools with an empty read-only tmpfs, its names passed from find with NULs into an array so that none becomes an option of docker run, and refuses to start when one cannot be covered or the walk fails; k1-media.py refuses with 404 those names at any depth, what a link (a .srt's included) leads out of the pools and a file that is no video, and with 403 a request whose Host is not its own; and its natural sort no longer fails on a digit that is no number (1²2). Checked on the boards before that, by the session that built it: on the BPI-W3 (image 59ce1e91f235 from Dockerfile.rk3588) YouTube 4K60 AV1 with 0 dropped frames at about 45% GPU and 56 °C, sound to HDMI, the volume and mute, the mic opening Search, Back held to the menu, Power turning the screen off and on and the cursor parking; on the BPI-F3 (from Dockerfile) every remote key, earlier, and the current yt-keys.js built but not yet watched, as its display was on the W3. supervisor/tests/test_tv_kiosk.py (88 tests) runs k1-media.py against a pools folder of its own (listing, ranges, subtitles, the refusals and the Host check of ADR-0511, www only for the static pages), runs k1-tv-host.sh's start with fake docker, readlink, seq and sleep and checks every argument of its docker run (no privilege, no port, the pools read-only, the covered folders, a name with newlines as one argument, a failed walk, a media root with a trailing slash, the board's nodes), and its stop and usage; it runs yt-keys.js's capability answers with node and reads the unit, the udev rule and the recipes (the same kiosk files and native stage in both, every fetched source pinned by its full commit, each edit of a fetched file checked in the same step); test_deploy_scripts.py checks that each FROM line names a tag and a digest. The tests of the reviews' changes failed on the handoff's files and each on a mutation of the fix; the others were written after the code and each fails on a mutation of what it checks (the pools mounted read-write, the media root's check removed, 120 fps allowed, the grep after an edit removed). The review's other findings are fixed in the docs: maintenance.md's pass of the base images names tv/ as its exception, and ADR-0510 says the F3 gets 1080p H.264 and that WebKit's fixes come only with a rebuild. passes stays false: the host pieces have had no reboot check on either board (ADR-0018), the boards run the handoff's host script and k1-media.py until the owner installs and rebuilds from tv/, and the F3 has not shown the current yt-keys.js."
+    },
+    {
+      "id": "device.kiosk-shares",
+      "category": "device",
+      "description": "The HDMI kiosk's video list also offers the LAN's SMB shares that open without a password: under its network entry, the hosts that announce SMB through mDNS or whose port 445 accepts and have a share that opens as the user guest with an empty password, their shares, folders and videos, played as the pools' are",
+      "steps": [
+        "The video list starts with an entry for the network, which lists the hosts of the host's LAN that answer a unicast mDNS query for _smb._tcp, by their announced name, or whose port 445 accepts, by their name in DNS or their address, and have a share that opens as guest, a UNOS board with a guest share among them; it says so when there is none, and comes within about 1.5 s plus each listed host's share check (0.5 s more when DNS is slow)",
+        "A host lists its shares that open as the user guest with an empty password, never one that needs a password nor a special share ending with $; a share lists its folders and videos as the pools do, with their .srt subtitles",
+        "A video of a share plays smoothly and seeks with the remote's arrows through Range requests, and Back returns to the folder above, up to the network's list and the pools' root",
+        "k1-media.py lists and serves on the network only a host that its last search found, a share that opened as guest, videos, the .srt beside one, and no name hidden in any case (a dot name, apps, lost+found or a restore's copy) nor one SMB reads as more than a name; it still answers only its own Host (ADR-0511, ADR-0512)",
+        "The container stays on Docker's bridge network, unprivileged, with no password stored: the host's k1-tv passes the LAN as K1_TV_LAN, and the image carries python3-smbc (ADR-0512)"
+      ],
+      "verified_by": [
+        "supervisor/tests/test_tv_kiosk.py"
+      ],
+      "passes": false,
+      "adr": [
+        "ADR-0512",
+        "ADR-0511",
+        "ADR-0510",
+        "ADR-0339",
+        "ADR-0275"
+      ],
+      "notes": "Built on 2026-12-03 at the owner's request, in the worktree device.kiosk-shares; checked by tests over a fake SMB layer and a stand-in of python3-smbc. On 2026-12-03 steps 2 and 3 passed on the mini PC's display (PROGRESS.md Log): a Samba server's guest shares listed and opened, a 1080p film played at its frame rate, seeks, and Back up to the menu. On 2026-12-04, at the owner's word, the search also scans the LAN's port 445 in the same 1.5 s (ADR-0512): run from the workstation on the LAN, it found the BPI-F3, which answers no mDNS query because Home Assistant binds port 5353 of its address, by its port, in 1.5 s; the F3 serves no guest share, so it refuses the guest and is not listed (ADR-0339). The BPI-W3 did not answer on port 445 there. Missing for step 1: a UNOS board with a guest share on the kiosk's list, on a display, and whether UNOS's share list names a guest share to the user guest (ADR-0339). Then, on each board, the host script installed and the image rebuilt, the steps on its display and a reboot check (ADR-0018). NFS is not supported (ADR-0512)."
+    },
+    {
+      "id": "device.kiosk-pc",
+      "category": "device",
+      "description": "The HDMI kiosk also runs on the kitchen's mini PC, Ubuntu with Intel graphics and no pools: the image from tv/Dockerfile.x86, the host script's PC branch and the PC's host files of tv/pc/, which let Power and a sleep timer suspend the PC and the remote wake it",
+      "steps": [
+        "With the TV connected, the PC shows the menu, never the OS console, from the boot on; YouTube plays with VA-API decoding (VP9, no AV1) at 1080p60 with no dropped frame, and refuses HDR streams",
+        "The sound goes to the USB adapter of K1_TV_PC_SOUND while it is plugged in, else to the HDMI of Intel's HD Audio",
+        "The remote's Power suspends the PC, and any key of the remote wakes it with the kiosk as it was; the air mouse's cursor shows (i915's cursor of 64, 128 or 256 pixels square)",
+        "The PC suspends after K1_TV_SLEEP_AFTER seconds without a display, or K1_TV_IDLE_SLEEP seconds with nothing played and no key, never within 60 s of a start or a wake, while someone is logged in, or within 10 minutes of a scheduled reboot",
+        "Ubuntu's updates install every day, and a reboot that one needs happens at 04:00, with the RTC waking the PC two minutes before",
+        "After a reboot, k1-tv.service shows the menu again, the remote still wakes the PC and the sleep timer runs (ADR-0018)"
+      ],
+      "verified_by": [
+        "supervisor/tests/test_tv_kiosk.py"
+      ],
+      "passes": false,
+      "adr": [
+        "ADR-0513",
+        "ADR-0510",
+        "ADR-0512",
+        "ADR-0018",
+        "ADR-0211"
+      ],
+      "notes": "Set up on 2026-12-03 on the kitchen's mini PC, outside UNOS; its files came into tv/ on 2026-12-04 at the owner's word, with the network shares (device.kiosk-shares). Checked there on 2026-12-03: a boot to multi-user with no failed unit and no console on the TV, VA-API decoding, YouTube 1080p60 VP9 with no dropped frame, sound on the USB adapter, a suspend by the timer (set to 90 s) with a wake by the RTC, a wake by the remote's OK, and a dry run of unattended-upgrades; the network shares played there too (device.kiosk-shares). Changed when the files came in: the drop-in names /srv/k1-tv/videos instead of the kitchen PC's user's Videos folder, and 20auto-upgrades says where it is installed; tests were written after the code (the recipes, the PC branch as text, the sleep timer on a fake clock, the host files, the HDR answers). A review in a fresh context changed, after the PC's checks: a wake told by the clock's jump of more than 10 s, the RTC's alarm cleared at each suspend, and the cursor's framebuffer 64, 128 or 256 pixels square (ADR-0513). passes stays false: not checked yet are YouTube's sign-in, a real 04:00 wake, the 30-minute timer in use, a wake by the remote's Power (logind may suspend again), and those changes, and the files of tv/ have had no reboot check on the PC (ADR-0018)."
     }
   ]
 }

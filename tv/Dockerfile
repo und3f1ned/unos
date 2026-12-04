@@ -64,7 +64,8 @@ RUN sh /usr/local/bin/pick-deps.sh /opt/bianbu /tmp/bianbu-deps && rm -rf /tmp/b
 # and YouTube serves H.264, which the VPU decodes.
 RUN sed -i 's|video/x-vp9|video/x-vq9|g' /opt/bianbu/gst/libgstspacemitcodec.so \
  && ! grep -q 'video/x-vp9' /opt/bianbu/gst/libgstspacemitcodec.so
-RUN apt-get update && apt-get install -y --no-install-recommends python3 \
+# python3-smbc: k1-media.py's SMB client of the LAN's shares (ADR-0512)
+RUN apt-get update && apt-get install -y --no-install-recommends python3 python3-smbc \
  && rm -rf /var/lib/apt/lists/*
 
 # Bianbu's EGL, GBM, GLES dispatch and DRI driver first; spacemitdec at the top rank; no AV1 or
