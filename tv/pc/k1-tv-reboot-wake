@@ -1,0 +1,16 @@
+#!/bin/sh
+# k1-tv on a PC: a reboot that is scheduled (unattended-upgrades' at 04:00, for a new kernel)
+# happens on time even while the PC sleeps: the RTC wakes it two minutes before. Without one, or
+# with one already past, no alarm is left. After it, k1-tv's sleep timer (K1_TV_IDLE_SLEEP) puts the
+# PC to sleep again. Installed as /usr/lib/systemd/system-sleep/k1-tv-reboot-wake.
+[ "$1" = pre ] || exit 0
+# No alarm of a reboot that was cancelled since an earlier suspend
+echo 0 > /sys/class/rtc/rtc0/wakealarm
+f=/run/systemd/shutdown/scheduled
+[ -r "$f" ] || exit 0
+usec=$(sed -n 's/^USEC=//p' "$f")
+[ -n "$usec" ] || exit 0
+t=$((usec / 1000000 - 120))
+[ "$t" -gt "$(date +%s)" ] || exit 0
+echo "$t" > /sys/class/rtc/rtc0/wakealarm
+echo "k1-tv: the RTC wakes the PC at $(date -d "@$t") for the scheduled reboot"

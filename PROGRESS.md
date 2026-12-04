@@ -6,6 +6,12 @@ significant step. Features and their state live in `feature-list.json`, decision
 
 ## Now
 
+- On 2026-12-04 (Log): the kiosk's video menu lists the LAN's SMB shares that open as guest,
+  `device.kiosk-shares` with ADR-0512, found by unicast mDNS and by a scan of port 445, and the
+  kitchen PC's kiosk came into `tv/`, `device.kiosk-pc` with ADR-0513, through the branch
+  `device.kiosk-shares`. The shares were checked on the PC's display with the image of 2026-12-03,
+  which searched by mDNS only; the scan has run only from the workstation. The UNOS boards serve
+  no guest share, so none is listed yet (Open owner actions, 22).
 - On 2026-12-03 (Log): the HDMI kiosk of both boards, `device.hdmi-kiosk`, came into the
   repository as `tv/` with ADR-0510 and ADR-0511, at the owner's word, through the branch
   `tv.hdmi-kiosk`. Both boards run it as the handoff had it, built by hand; `tv/` hides more of the
@@ -864,8 +870,116 @@ Open owner actions:
     ghcr.io of the same images do not; the catalog takes LinuxServer's images from ghcr.io
     (ADR-0426). BookStack's login page after an install is still to read (one install, about 1
     GB on the eMMC).
+22. The kiosk from `tv/` on each host, then the steps of its entries on the display and a reboot
+    check (ADR-0018): on the BPI-F3 and the BPI-W3 the host script and the image
+    (`device.hdmi-kiosk`, `device.kiosk-shares`); on the kitchen PC the image from
+    `Dockerfile.x86`, the host script and the files of `tv/pc/` (`device.kiosk-pc`). For step 1
+    of `device.kiosk-shares`, a UNOS board with a guest share, if the owner wants one listed:
+    the BPI-F3 serves none and refuses the guest (ADR-0339).
 
 ## Log
+
+### 2026-12-04: The kiosk's search scans port 445, and the kitchen PC's kiosk comes into tv/ (device.kiosk-shares, device.kiosk-pc, ADR-0512, ADR-0513)
+
+- At the owner's word ("add the scan and merge", in translation), `k1-media.py` also tries every
+  address of the LAN on port 445 during the 1.5 s that it waits for mDNS's answers: at most 64
+  at a time, each for 0.3 s, so that a /24 takes 1.2 s at most. A host found by its port alone is
+  named by the first label of its address's name in DNS, else by its address; the lookup starts
+  as soon as its port accepts. ADR-0512 is refined in place, since it was not committed.
+- Run from the workstation on the LAN against its /24: 1.5 s for the search, three hosts on
+  port 445, among them the BPI-F3, which answers no mDNS query (Home Assistant holds port 5353 of
+  its address). The F3 serves no guest share and refuses the guest (`smbutil view -G`), so the
+  kiosk does not list it (ADR-0339). The BPI-W3 did not answer on port 445 there.
+- The same run found a bug of the mDNS search: a send blocked while the socket's buffer was full
+  of queries to addresses that the neighbour table could not resolve, so that the search did not
+  end. It cannot happen in the container, whose packets leave through the bridge, but the queries'
+  sends now get half of the 1.5 s at most, so the answers to the ones that left are still read.
+  A test failed first.
+- The kitchen PC's kiosk (ADR-0513), set up on 2026-12-03 outside the repository: `Dockerfile.x86`,
+  `cog-drm-x86-cursor.patch`, the PC's branch of `k1-tv-host.sh` and its sleep timer, `k1-tv.sh`'s
+  sound device, `k1-keys.py`'s Power for the host and `/data/input`, `yt-keys.js`'s refusal of
+  HDR, the host files of `tv/pc/` and the screenshot tool of `test-tools/`. The host script and
+  `k1-tv.sh` were merged three-way with this branch's `K1_TV_LAN`: the merged host script is the
+  one installed on the PC and checked there with the shares. Changed when they came in: the
+  drop-in names `/srv/k1-tv/videos` instead of the PC's user's Videos folder, `20auto-upgrades`
+  says where it is installed, and `start()` declares its two new variables local.
+- `supervisor/tests/test_tv_kiosk.py` gained 40 tests, now 220: the scan (found, refused, its
+  limits and its end with a fake connection, the DNS names and a lookup too slow), a send that
+  cannot leave, the three recipes, each patch of Cog against the lines it names, the PC's branch,
+  the sleep timer on a fake clock (no display, nothing played, a key, a login, a reboot due, a
+  wake, the boards), the PC's host files and the HDR answers. The scan's tests failed before the
+  scan; the PC's were written after its code.
+- A review in a fresh context (ADR-0017) found, and this change fixes:
+  - one blocked send took the whole wait, so that no answer was read: the sends' half of the
+    wait, above (a test failed first);
+  - the sleep timer's 60 s after a wake counted from the return of `systemctl suspend`, which
+    comes before the host sleeps: a wake is now told by a jump of the clock of more than 10 s
+    between two turns of the loop (a test failed first);
+  - the RTC's alarm of a reboot cancelled since an earlier suspend stayed set: the hook clears it
+    at each suspend;
+  - Cog's cursor framebuffer took any side above 64, which i915's cursor planes refuse: it is
+    now 64, 128 or 256, the smallest that holds the arrow at the display's scale;
+  - ADR-0512 said the list comes no later than with mDNS alone: DNS can add 0.5 s, and the
+    hosts' shares are checked one host after another;
+  - the tests' LAN addresses are of 198.18.0.0/15 (ADR-0498).
+
+  None of these fixes has run on the PC. The DNS names were not seen in the container: from the
+  workstation, the router answered NXDOMAIN for every host of the LAN.
+
+### 2026-12-03: The kiosk's video menu lists the LAN's guest shares (device.kiosk-shares, ADR-0512)
+
+- At the owner's request ("New feature, separate thread. In the menu where you choose files, add a
+  choice of network shares. Without a password. With the standard guest credentials, if SMB needs
+  them", in translation), for the kiosk on the Ubuntu mini PC, which has no pools: the list of
+  videos (`tv/www/videos.html`) starts with an entry for the network. It lists the hosts of the
+  LAN that announce SMB and have a share that opens as guest, then their shares, folders and
+  videos, played as the pools' are. ADR-0512 records the design, the agent's decision.
+- How (ADR-0512): `k1-media.py` sends a unicast mDNS query for `_smb._tcp.local` to every other
+  address of the host's LAN, which `k1-tv-host.sh` passes as `K1_TV_LAN` and `k1-tv.sh` gives it
+  as `--lan`. avahi-daemon answers by unicast, through the host's NAT, so the container stays on
+  Docker's bridge. Checked before the design from the mini PC: two NAS answered, and
+  the router's DNS answer on port 5353 is told apart. The shares are read through libsmbclient
+  (`python3-smbc`, added to both final stages) as the user `guest` with an empty password. Paths
+  `//ADDRESS/SHARE/...` reach only a host the last search found and a share that opened as
+  guest, with ADR-0511's names hidden in any case, only videos and the `.srt` beside one. NFS is
+  not supported.
+- `supervisor/tests/test_tv_kiosk.py` gained 92 tests, now 180: the network's lists, refusals,
+  ranges and subtitles over a fake SMB layer, a host gone in the middle of a video, the answers'
+  parsing, the search as a UDP exchange on the loopback, the SMB layer against a stand-in of
+  `python3-smbc`, `main()` with and without the network, `start()`'s `K1_TV_LAN` with a fake
+  `ip`, `k1-tv.sh`'s argument and both recipes' `python3-smbc`. They failed on main's files, and
+  each check of the refusals, the search's filters, the share list and the subtitles' size fails
+  on a mutation of it.
+- The review in a fresh context found, and the change fixed: a host gone since the search held
+  the server 20 s (libsmbclient's wait for a connection, tried again on NetBIOS's port 139),
+  now port 445 only after a 1 s check of the port; a LAN of up to 1024 addresses swept, now
+  256; `main()` that failed without `python3-smbc` and built the client without a LAN; a path's
+  host and share read from two searches; a traceback for each host gone in the middle of a
+  video; and in `videos.html` the folder before the search that stayed choosable while it ran,
+  a failed fetch that left the list as it was, and an older list that could win after its JSON.
+  Recorded, not fixed: a DFS link that leads to a server the search did not find (ADR-0512's
+  consequences, under the same rules), and no test runs `videos.html`'s script, which the
+  check on the display covers.
+- On the mini PC's display, the first image found no share: libsmbclient 4.22 refuses every
+  call with EINVAL while `optionNoAutoAnonymousLogin` is set, the guest's sign-in included. The
+  option is gone (ADR-0512), and the stand-in of `python3-smbc` refuses as libsmbclient does
+  while it is set.
+- Checked on the mini PC's display with the second image, the remote's keys sent by `k1key.py`
+  and the page's `k1-video:` lines in the container's log: the network's list in 1.6 s with one
+  host, a Samba server of the LAN, its two shares that open as guest, a share's folder of 46
+  entries, a 1080p x264 film played at 24 frame changes per second of the display's plane (the
+  film's rate) with the sound running in real time, seeks of +30, +60, -10 and -60 s, the place
+  kept after a stop, and Back from the player up to the folder, the share, the host, the
+  network's list, the pools' root and the menu. `k1-media.py` read the share at 98 to 155 Mbit/s,
+  eight times the film's rate, and a seek's first 64 KiB in 62 ms. Another NAS of the LAN
+  answers the search but lists its shares to no guest, so it is not shown.
+- Not found: the BPI-F3. It announces SMB, but Home Assistant on its host's network binds port
+  5353 of the board's address, and the kernel gives the unicast query to that socket, not to
+  avahi's (ADR-0512's consequences). The BPI-W3 announced no SMB to the LAN at the check. So the
+  entry's first step holds for no UNOS board yet, and it stays `passes: false`: how the search
+  should find such a host is the owner's decision (Open owner actions). Neither board runs this
+  change yet: the host script and the image reach a board when the owner installs and rebuilds
+  them, and then a reboot check on each board (ADR-0018).
 
 ### 2026-12-03: The HDMI kiosk comes into the repository as tv/ (device.hdmi-kiosk, ADR-0510, ADR-0511)
 

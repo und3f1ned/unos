@@ -1,0 +1,5 @@
+// k1-tv's PC: apt-daily-upgrade.timer runs unattended-upgrades every day (52k1-tv-unattended-upgrades).
+// Installed as /etc/apt/apt.conf.d/20auto-upgrades.
+APT::Periodic::Update-Package-Lists "1";
+APT::Periodic::Unattended-Upgrade "1";
+APT::Periodic::AutocleanInterval "7";

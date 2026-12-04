@@ -4,15 +4,23 @@
   lists and serves only what is below its media root and its www folder (a path or a link that
   leaves them is a 404), hides the names it should, serves videos only, answers Range requests and
   turns a .srt into WebVTT; it listens on 127.0.0.1 only and answers only its own Host (ADR-0511).
-- k1-tv-host.sh, the host's `/usr/local/sbin/k1-tv`, runs with a fake docker: `start` with every
-  argument of its `docker run` checked (the pools read-only with what the player hides covered, no
-  port published, no privilege, the device nodes of the K1), `stop` and the usage.
-- k1-tv.service and the udev rule 72-k1-tv-power.rules are read as text.
-- The two image recipes build from the same files, every file they copy is in tv/, and every
-  source they fetch is pinned by its full commit (the base images' digests are
-  test_deploy_scripts.py's, ADR-0305).
-- yt-keys.js's answers to YouTube's capability queries run with node, in a stand-in of the page's
-  window: without node the tests skip.
+  Its network shares (ADR-0512) run over a fake SMB layer: the hosts of the LAN that answer a
+  unicast mDNS query for _smb._tcp, or whose port 445 accepts, by their name in DNS, with real UDP
+  and TCP exchanges on the loopback, the shares that open as guest, their folders and videos under
+  the same rules, case-insensitive, and Range requests.
+  The SMB layer itself runs against a stand-in of python3-smbc.
+- k1-tv-host.sh, the host's `/usr/local/sbin/k1-tv`, runs with a fake docker and ip: `start` with
+  every argument of its `docker run` checked (the pools read-only with what the player hides
+  covered, no port published, no privilege, the device nodes of the K1, the host's LAN), `stop`
+  and the usage; the RK3588's and the PC's branches of `start` are read from the script. `watch`
+  runs on a fake clock, for the PC's sleep timer (ADR-0513).
+- k1-tv.service, the udev rule 72-k1-tv-power.rules and the PC's host files of tv/pc/ are read as
+  text.
+- The three image recipes build from the same files and install the same SMB client, every file
+  they copy is in tv/, and every source they fetch is pinned by its full commit (the base images'
+  digests are test_deploy_scripts.py's, ADR-0305).
+- yt-keys.js's answers to YouTube's capability queries, HDR's refused, run with node, in a stand-in
+  of the page's window: without node the tests skip.
 
 Nothing here runs a container, Cog or the boards' hardware: those are the device's (ADR-0018).
 """
@@ -23,13 +31,19 @@ import ast
 import configparser
 import http.client
 import importlib.util
+import io
 import json
 import os
 import re
 import shlex
 import shutil
+import socket
+import stat
+import struct
 import subprocess
+import sys
 import threading
+import types
 from collections.abc import Iterator
 from http.server import ThreadingHTTPServer
 from pathlib import Path
@@ -111,9 +125,111 @@ def www(tmp_path: Path) -> Path:
     return folder
 
 
+class FakeSmb:
+    """k1-media.py's SMB layer over a tree: {address: {share: folder}}, where a folder is a dict of
+    names, a file is bytes and a share that needs a password is None; an address that is missing
+    does not answer. It records each (address, share, path) it is asked for."""
+
+    def __init__(self, hosts: dict) -> None:
+        self.hosts, self.asked, self.broken = hosts, [], set()
+
+    def _node(self, host: str, share: str, rel: str):
+        self.asked.append((host, share, rel))
+        node = self.hosts.get(host, {}).get(share)
+        if node is None:
+            raise OSError("access denied")
+        for part in rel.split("/") if rel else []:
+            if not isinstance(node, dict) or part not in node:
+                raise OSError("no such file")
+            node = node[part]
+        return node
+
+    def shares(self, host: str) -> list[str]:
+        if host not in self.hosts:
+            raise OSError("connection refused")
+        return list(self.hosts[host])
+
+    def opens(self, host: str, share: str) -> bool:
+        try:
+            return isinstance(self._node(host, share, ""), dict)
+        except OSError:
+            return False
+
+    def listdir(self, host: str, share: str, rel: str) -> list[tuple[str, bool]]:
+        node = self._node(host, share, rel)
+        if not isinstance(node, dict):
+            raise OSError("not a folder")
+        return [(name, isinstance(child, dict)) for name, child in node.items()]
+
+    def open(self, host: str, share: str, rel: str):
+        node = self._node(host, share, rel)
+        if not isinstance(node, bytes):
+            raise OSError("not a file")
+        return (_Gone if (host, share, rel) in self.broken else io.BytesIO)(node), len(node)
+
+
+class _Gone(io.BytesIO):
+    """A file of a host that stops answering once its first bytes are read."""
+
+    def read(self, size=-1):
+        if self.tell():
+            raise OSError("the host does not answer")
+        return super().read(min(size, 4))
+
+    def close(self):
+        raise OSError("the host does not answer")
+
+
+SRT_CP1251 = "1\r\n00:00:01,500 --> 00:00:02,000\r\nПривет\r\n".encode("cp1251")
+
+
+def _share_tree() -> dict:
+    """Four hosts of the LAN: ZARYA with guest shares and what they hide, UGREEN-NAS with a share
+    of Russian names, LOCKED whose only share needs a password, and GONE, which does not answer."""
+    return {
+        "192.0.2.10": {
+            "Movies": {
+                "a.mkv": b"0123456789", "a.srt": SRT_CP1251, "b 10.mp4": b"x", "b 9.mp4": b"x",
+                "notes.txt": b"not a video", ".hidden.mp4": b"SECRET", "odd:name.mp4": b"STREAM SECRET",
+                "Series": {"s01.mkv": b"x"},
+                # hidden at any depth and in any case, as the pools' names are (ADR-0511, ADR-0512)
+                "Apps": {"e.mp4": b"APP SECRET"}, ".snapshots": {"f.mp4": b"SNAPSHOT SECRET"},
+                "LOST+FOUND": {"g.mp4": b"LOST SECRET"}, "Restore_1": {"h.mp4": b"RESTORED SECRET"},
+                "restored-20261203": {"i.mp4": b"RESTORED SECRET"},
+            },
+            "Public": {},
+            "Private": None,
+            "IPC$": {}, "C$": {"x.mp4": b"ADMIN SECRET"},
+            "apps": {"db.mp4": b"APP SECRET"}, ".hidden": {"y.mp4": b"SECRET"},
+        },
+        "192.0.2.20": {"Видео": {"фильм.mp4": b"x"}},
+        "192.0.2.30": {"Home": None},
+    }
+
+
+FOUND = [("192.0.2.10", "ZARYA"), ("192.0.2.20", "UGREEN-NAS"), ("192.0.2.30", "LOCKED"), ("192.0.2.40", "GONE")]
+LAN = "192.0.2.5/24"
+
+
 @pytest.fixture
-def server(pools: Path, www: Path) -> Iterator[tuple[str, int]]:
-    handler = type("Handler", (MEDIA.Handler,), {"root": os.path.realpath(pools), "www": os.path.realpath(www)})
+def smb() -> FakeSmb:
+    return FakeSmb(_share_tree())
+
+
+@pytest.fixture
+def discovered() -> list[str]:
+    """The LANs that discovery was asked to search, one per discovery."""
+    return []
+
+
+@pytest.fixture
+def server(pools: Path, www: Path, smb: FakeSmb, discovered: list[str]) -> Iterator[tuple[str, int]]:
+    def discover(lan):
+        discovered.append(lan)
+        return FOUND
+
+    handler = type("Handler", (MEDIA.Handler,), {"root": os.path.realpath(pools), "www": os.path.realpath(www),
+                                                 "net": MEDIA.Network(LAN, smb, discover=discover)})
     httpd = ThreadingHTTPServer(("127.0.0.1", 0), handler)
     thread = threading.Thread(target=httpd.serve_forever, daemon=True)
     thread.start()
@@ -152,7 +268,8 @@ def test_a_folder_lists_its_folders_and_videos_in_natural_order(server):
     status, _, body = _get(server, "/api/list?path=data/Movies")
     a = json.loads(body)["entries"][0]
     assert status == 200 and a == {"name": "a.mkv", "dir": False, "size": 10, "subs": True}
-    assert json.loads(body)["path"] == "data/Movies"
+    assert (json.loads(body)["path"], json.loads(body)["where"]) == ("data/Movies", ["data", "Movies"])
+    assert json.loads(_get(server, "/api/list?path=")[2])["where"] == []
 
 
 @pytest.mark.parametrize("path", ["..", "../outside", "data/../..", "data/escape", "%2e%2e", "/../outside",
@@ -207,7 +324,8 @@ def test_only_a_request_to_the_servers_own_host_is_answered(server, host, status
     # A page of another site whose name leads to 127.0.0.1 sends its own name as Host: it reads
     # nothing, neither a list nor a video (ADR-0511).
     headers = {"Host": host.format(port=server[1])}
-    for path in ("/api/list?path=data/Movies", "/media/data/Movies/a.mkv", "/"):
+    for path in ("/api/list?path=data/Movies", "/media/data/Movies/a.mkv", "/", "/api/list?path=//",
+                 "/media///192.0.2.10/Movies/a.mkv"):
         connection = http.client.HTTPConnection(*server, timeout=10)
         try:
             connection.putrequest("GET", path, skip_host=True)
@@ -257,16 +375,625 @@ def test_the_server_listens_on_the_loopback_only():
     assert isinstance(address, ast.Tuple) and ast.literal_eval(address.elts[0]) == "127.0.0.1"
 
 
+# k1-media.py's network shares (ADR-0512)
+
+def _listing(server, path):
+    status, _, body = _get(server, f"/api/list?path={path}")
+    assert status == 200, body
+    return json.loads(body)
+
+
+def test_the_network_lists_the_hosts_that_have_a_share_open_to_guests(server, discovered):
+    listing = _listing(server, "//")
+
+    # LOCKED's only share needs a password and GONE does not answer: neither is listed
+    assert listing == {"path": "//", "where": [], "entries": [
+        {"name": "UGREEN-NAS", "dir": True, "host": True, "path": "//192.0.2.20"},
+        {"name": "ZARYA", "dir": True, "host": True, "path": "//192.0.2.10"}]}
+    assert discovered == [LAN]
+
+
+def test_a_host_lists_its_shares_that_open_as_guest(server):
+    listing = _listing(server, "//192.0.2.10")
+
+    # not Private, which needs a password, nor the special shares (IPC$, C$), nor the hidden names
+    assert listing == {"path": "//192.0.2.10", "where": ["ZARYA"], "entries": [
+        {"name": "Movies", "dir": True}, {"name": "Public", "dir": True}]}
+
+
+def test_a_share_lists_its_folders_and_videos_as_the_pools_do(server):
+    listing = _listing(server, "//192.0.2.10/Movies")
+
+    assert (listing["path"], listing["where"]) == ("//192.0.2.10/Movies", ["ZARYA", "Movies"])
+    assert listing["entries"] == [
+        {"name": "Series", "dir": True},
+        {"name": "a.mkv", "dir": False, "subs": True},
+        {"name": "b 9.mp4", "dir": False, "subs": False},
+        {"name": "b 10.mp4", "dir": False, "subs": False}]
+    assert _listing(server, "//192.0.2.10/Movies/Series")["where"] == ["ZARYA", "Movies", "Series"]
+    assert _listing(server, "//192.0.2.20/%D0%92%D0%B8%D0%B4%D0%B5%D0%BE")["entries"] == [
+        {"name": "фильм.mp4", "dir": False, "subs": False}]
+
+
+@pytest.mark.parametrize("path", [
+    "//192.0.2.99", "//192.0.2.30", "//192.0.2.40", "//ZARYA", "///192.0.2.10", "//192.0.2.10/",
+    "//192.0.2.10/Private", "//192.0.2.10/IPC$", "//192.0.2.10/C$", "//192.0.2.10/apps", "//192.0.2.10/.hidden",
+    "//192.0.2.10/movies", "//192.0.2.10//Movies", "//192.0.2.10/Movies/", "//192.0.2.10/Movies/Missing",
+    "//192.0.2.10/Movies/a.mkv", "//192.0.2.10/Movies/Apps", "//192.0.2.10/Movies/apps",
+    "//192.0.2.10/Movies/.snapshots", "//192.0.2.10/Movies/lost%2Bfound", "//192.0.2.10/Movies/restore_1",
+    "//192.0.2.10/Movies/RESTORED-20261203", "//192.0.2.10/Movies/.", "//192.0.2.10/Movies/..",
+    "//192.0.2.10/Movies/../C$", "//192.0.2.10/Movies/..%5CC$", "//192.0.2.10/Movies/x:y",
+    "//192.0.2.10/Movies/a%00b"])
+def test_nothing_the_network_does_not_list_is_listed(server, smb, path):
+    # Only a host that discovery found, by its address, and only its shares that opened as guest;
+    # below them nothing hidden, in any case, and no name that SMB would read as more than a name
+    # (ADR-0512). What is refused by its name never reaches SMB.
+    status, _, body = _get(server, f"/api/list?path={path}")
+
+    assert status == 404 and json.loads(body) == {"error": "no such folder"}
+    assert all(MEDIA.net_shown(name) for _, _, rel in smb.asked for name in rel.split("/") if rel)
+
+
+def test_a_network_video_is_served_whole_and_by_ranges(server):
+    video = "/media///192.0.2.10/Movies/a.mkv"
+    status, headers, body = _get(server, video)
+    assert (status, body, headers["content-type"], headers["accept-ranges"]) == (
+        200, b"0123456789", "video/x-matroska", "bytes")
+
+    assert _get(server, video, {"Range": "bytes=2-4"})[::2] == (206, b"234")
+    assert _get(server, video, {"Range": "bytes=2-4"})[1]["content-range"] == "bytes 2-4/10"
+    assert _get(server, video, {"Range": "bytes=7-"})[::2] == (206, b"789")
+    assert _get(server, video, {"Range": "bytes=-3"})[::2] == (206, b"789")
+    assert _get(server, video, {"Range": "bytes=8-99"})[::2] == (206, b"89")
+    refused = _get(server, video, {"Range": "bytes=10-"})
+    assert (refused[0], refused[1]["content-range"]) == (416, "bytes */10")
+    assert _get(server, "/media///192.0.2.20/%D0%92%D0%B8%D0%B4%D0%B5%D0%BE/%D1%84%D0%B8%D0%BB%D1%8C%D0%BC.mp4")[::2] == (
+        200, b"x")
+
+
+@pytest.mark.parametrize("path", [
+    "/media///192.0.2.10/Movies/.hidden.mp4", "/media///192.0.2.10/Movies/Apps/e.mp4",
+    "/media///192.0.2.10/Movies/apps/e.mp4", "/media///192.0.2.10/Movies/.snapshots/f.mp4",
+    "/media///192.0.2.10/Movies/LOST+FOUND/g.mp4", "/media///192.0.2.10/Movies/Restore_1/h.mp4",
+    "/media///192.0.2.10/Movies/restored-20261203/i.mp4", "/media///192.0.2.10/Movies/odd:name.mp4",
+    "/media///192.0.2.10/Movies/notes.txt", "/media///192.0.2.10/Movies/Series",
+    "/media///192.0.2.10/Movies/missing.mp4", "/media///192.0.2.10/C$/x.mp4", "/media///192.0.2.10/apps/db.mp4",
+    "/media///192.0.2.10/.hidden/y.mp4", "/media///192.0.2.10/Private/x.mp4", "/media///192.0.2.99/Movies/a.mkv",
+    "/media///192.0.2.10/Movies/../C$/x.mp4", "/media///192.0.2.10/Movies/..%5CC$%5Cx.mp4",
+    "/media///192.0.2.10/Movies", "/media///192.0.2.10", "/media///",
+    "/subs///192.0.2.10/Movies/Apps/e.mp4", "/subs///192.0.2.10/C$/x.mp4", "/subs///192.0.2.10/Movies/b%209.mp4"])
+def test_nothing_hidden_on_the_network_is_served(server, smb, path):
+    status, _, body = _get(server, path)
+
+    assert status == 404 and b"SECRET" not in body and b"not a video" not in body
+    assert all(MEDIA.net_shown(name) for _, _, rel in smb.asked for name in rel.split("/") if rel)
+
+
+def test_a_host_that_stops_answering_mid_video_ends_that_answer_only(server, smb, capsys):
+    smb.broken.add(("192.0.2.10", "Movies", "a.mkv"))
+
+    connection = http.client.HTTPConnection(*server, timeout=10)
+    try:
+        connection.request("GET", "/media///192.0.2.10/Movies/a.mkv")
+        response = connection.getresponse()
+        assert response.status == 200
+        with pytest.raises(http.client.IncompleteRead):
+            response.read()
+    finally:
+        connection.close()
+
+    assert _get(server, "/media///192.0.2.20/%D0%92%D0%B8%D0%B4%D0%B5%D0%BE/%D1%84%D0%B8%D0%BB%D1%8C%D0%BC.mp4")[0] == 200
+    assert "Traceback" not in capsys.readouterr().err
+
+
+def test_network_subtitles_are_webvtt(server):
+    status, headers, body = _get(server, "/subs///192.0.2.10/Movies/a.mkv")
+
+    assert status == 200 and headers["content-type"] == "text/vtt; charset=utf-8"
+    assert body.decode() == "WEBVTT\n\n1\n00:00:01.500 --> 00:00:02.000\nПривет\n"
+
+
+def test_a_network_subtitle_too_big_to_be_one_is_not_read(server, monkeypatch):
+    monkeypatch.setattr(MEDIA, "NET_SUBS_MAX", len(SRT_CP1251) - 1)
+
+    assert _get(server, "/subs///192.0.2.10/Movies/a.mkv")[0] == 404
+
+
+def test_the_network_is_searched_again_only_for_its_list_and_after_a_while(smb):
+    clock, searched = [1000.0], []
+    net = MEDIA.Network(LAN, smb, discover=lambda lan: searched.append(lan) or FOUND, clock=lambda: clock[0])
+
+    assert net.hosts() == net.hosts(MEDIA.DISCOVERY_TTL) == {
+        "192.0.2.10": ("ZARYA", ["Movies", "Public"]), "192.0.2.20": ("UGREEN-NAS", ["Видео"])}
+    clock[0] += MEDIA.DISCOVERY_TTL + 1
+    net.hosts()  # a folder or a video of a share uses what the last search found
+    assert searched == [LAN]
+    net.hosts(MEDIA.DISCOVERY_TTL)  # the network's own list searches again once it is old
+    assert searched == [LAN, LAN]
+
+
+def test_without_a_lan_the_network_is_empty(smb):
+    net = MEDIA.Network("", smb)
+
+    assert net.hosts(MEDIA.DISCOVERY_TTL) == {}
+
+
+# The search: unicast mDNS queries for _smb._tcp.local (RFC 6762 5.5, 6.7)
+
+def _dns_name(*labels: bytes) -> bytes:
+    return b"".join(bytes([len(label)]) + label for label in labels) + b"\0"
+
+
+def _mdns_answer(ident: int, instance: bytes, service: tuple[bytes, ...] = (b"_smb", b"_tcp", b"local"),
+                 flags: int = 0x8400) -> bytes:
+    """A legacy unicast answer as avahi-daemon sends one: the question, then the PTR to the instance
+    (compressed to the question's name), its TXT and SRV and the host's A record."""
+    question = _dns_name(*service) + struct.pack(">HH", 12, 1)
+    ptr_data = bytes([len(instance)]) + instance + b"\xc0\x0c"
+    owner = bytes([len(instance)]) + instance + b"\xc0\x0c"
+    records = [
+        b"\xc0\x0c" + struct.pack(">HHIH", 12, 1, 10, len(ptr_data)) + ptr_data,
+        owner + struct.pack(">HHIH", 16, 0x8001, 10, 1) + b"\0",
+        owner + struct.pack(">HHIH", 33, 0x8001, 10, 14) + struct.pack(">HHH", 0, 0, 445) + b"\x05zarya\xc0\x16",
+        b"\x05zarya\xc0\x16" + struct.pack(">HHIH", 1, 0x8001, 10, 4) + socket.inet_aton("192.0.2.10"),
+    ]
+    return struct.pack(">6H", ident, flags, 1, len(records), 0, 0) + question + b"".join(records)
+
+
+# A DNS server's answer on port 5353 (a router's), as captured on the LAN: NXDOMAIN with the root's SOA.
+ROUTER = (b"\x124\x80\x83\x00\x01\x00\x00\x00\x01\x00\x00\x04_smb\x04_tcp\x05local\x00\x00\x0c\x00\x01\x00\x00\x06"
+          b"\x00\x01\x00\x01O\xef\x00@\x01a\x0croot-servers\x03net\x00\x05nstld\x0cverisign-grs\x03com\x00x\xc4$m"
+          b"\x00\x00\x07\x08\x00\x00\x03\x84\x00\t:\x80\x00\x01Q\x80")
+
+
+@pytest.mark.parametrize("packet, names", [
+    (_mdns_answer(0x1234, b"ZARYA"), ["ZARYA"]),
+    (_mdns_answer(0x1234, "Сервер у окна".encode()), ["Сервер у окна"]),
+    (_mdns_answer(0x1234, b"bad\x00\x1b[2Jname"), ["bad[2Jname"]),
+    (_mdns_answer(0x4321, b"ZARYA"), []),  # an answer to another query
+    (_mdns_answer(0x1234, b"ZARYA", flags=0x0000), []),  # a query, not an answer
+    (_mdns_answer(0x1234, b"ZARYA", flags=0x8403), []),  # an error
+    (_mdns_answer(0x1234, b"PRINTER", service=(b"_ipp", b"_tcp", b"local")), []),
+    (ROUTER, []),
+    (_mdns_answer(0x1234, b"ZARYA")[:40], []),  # cut short
+    (struct.pack(">6H", 0x1234, 0x8400, 0, 1, 0, 0) + b"\xc0\x0c" + struct.pack(">HHIH", 12, 1, 10, 2) + b"\xc0\x0c",
+     []),  # a name that points at itself
+])
+def test_an_answer_names_the_smb_instances_it_holds(packet, names):
+    assert MEDIA.smb_instances(packet, 0x1234) == names
+
+
+@pytest.mark.parametrize("lan, count, first", [
+    ("192.0.2.5/24", 253, "192.0.2.1"),
+    ("192.0.2.130/25", 125, "192.0.2.129"),
+    ("198.18.4.9/22", 253, "198.18.4.1"),  # a LAN bigger than a /24: only the /24 of the host's address,
+    ("198.18.0.5/16", 253, "198.18.0.1"),  # so that the host's neighbour table holds every address asked
+    ("192.0.2.5/32", 0, None), ("", 0, None), ("not a lan", 0, None), ("2001:db8::1/64", 0, None),
+])
+def test_the_search_asks_each_other_address_of_the_lan(lan, count, first):
+    addresses = MEDIA.sweep(lan)
+
+    assert len(addresses) == count and (addresses[0] if addresses else None) == first
+    assert lan.split("/")[0] not in addresses
+
+
+@pytest.fixture
+def smb_port() -> Iterator[int]:
+    """A TCP port of 127.0.0.1 that accepts, as a host's SMB port does."""
+    listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    listener.bind(("127.0.0.1", 0))
+    listener.listen(8)
+    try:
+        yield listener.getsockname()[1]
+    finally:
+        listener.close()
+
+
+@pytest.fixture
+def closed_port() -> Iterator[int]:
+    """A TCP and UDP port of 127.0.0.1 that refuses a connection and answers no query."""
+    tcp, udp = socket.socket(socket.AF_INET, socket.SOCK_STREAM), socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    tcp.bind(("127.0.0.1", 0))  # bound and never listening: a connection is refused
+    udp.bind(("127.0.0.1", tcp.getsockname()[1]))  # a query is received and never answered
+    try:
+        yield tcp.getsockname()[1]
+    finally:
+        tcp.close()
+        udp.close()
+
+
+def test_the_search_takes_the_answers_of_the_hosts_that_announce_smb(smb_port):
+    responder = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    responder.bind(("127.0.0.1", 0))
+    port = responder.getsockname()[1]
+    queries = []
+
+    def answer():
+        data, client = responder.recvfrom(9000)
+        queries.append(data)
+        ident = struct.unpack(">H", data[:2])[0]
+        responder.sendto(_mdns_answer(ident ^ 1, b"WRONG"), client)  # to another query: left out
+        responder.sendto(_mdns_answer(ident, b"ZARYA"), client)
+
+    thread = threading.Thread(target=answer, daemon=True)
+    thread.start()
+    try:
+        # 127.0.0.2/30 holds 127.0.0.1 and 127.0.0.2, the host's own address, which is not asked
+        found = MEDIA.discover("127.0.0.2/30", port=port, wait=1.0, smb_port=smb_port, name_of=lambda address: "from-dns")
+    finally:
+        thread.join(5)
+        responder.close()
+
+    assert found == [("127.0.0.1", "ZARYA")]  # its port accepts and DNS names it too: the name it announces
+    assert len(queries) == 1 and queries[0][2:] == (
+        b"\x00\x00\x00\x01\x00\x00\x00\x00\x00\x00" + _dns_name(b"_smb", b"_tcp", b"local") + b"\x00\x0c\x00\x01")
+
+
+def test_a_query_that_cannot_leave_does_not_hold_the_search_past_its_wait(monkeypatch):
+    # A full send buffer, as a host outside a container fills it with the queries to addresses that
+    # its neighbour table cannot resolve, blocks a send until the socket's timeout; an answer to a
+    # query that left is still read.
+    class Stuck:
+        timeouts: list = []
+        query = b""
+
+        def __init__(self, *args):
+            self.timeout, self.answered = None, False
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def settimeout(self, timeout):
+            self.timeout = timeout
+            Stuck.timeouts.append(timeout)
+
+        def sendto(self, data, address):  # without a timeout, each send waits 0.1 s for room
+            if not Stuck.query:
+                Stuck.query = data  # the first query leaves
+                return len(data)
+            MEDIA.time.sleep(0.1 if self.timeout is None else self.timeout)
+            raise BlockingIOError(35, "Resource temporarily unavailable") if self.timeout == 0 else TimeoutError()
+
+        def recvfrom(self, size):
+            if not self.answered:
+                self.answered = True
+                ident = struct.unpack(">H", Stuck.query[:2])[0]
+                return _mdns_answer(ident, b"ZARYA"), ("192.0.2.1", 5353)
+            MEDIA.time.sleep(self.timeout)
+            raise TimeoutError()
+
+    monkeypatch.setattr(MEDIA.socket, "socket", Stuck)
+    started = MEDIA.time.monotonic()
+
+    assert MEDIA.announced([f"192.0.2.{n}" for n in range(1, 254)], 5353, 0.4) == {"192.0.2.1": "ZARYA"}
+    assert MEDIA.time.monotonic() - started < 0.4 + 0.3
+    assert None not in Stuck.timeouts
+
+
+def test_the_search_finds_the_hosts_whose_smb_port_accepts_by_their_name_in_dns(smb_port, closed_port):
+    # A host whose port 5353 another responder holds (Home Assistant's), or one without avahi, such
+    # as a Windows PC, answers no query; its SMB port accepts, and DNS names its address.
+    looked_up = []
+
+    found = MEDIA.discover("127.0.0.2/30", port=closed_port, wait=0.5, smb_port=smb_port,
+                           name_of=lambda address: looked_up.append(address) or "bpi-f3")
+
+    assert found == [("127.0.0.1", "bpi-f3")] and looked_up == ["127.0.0.1"]
+    assert MEDIA.discover("127.0.0.2/30", port=closed_port, wait=0.5, smb_port=closed_port,
+                          name_of=lambda address: "bpi-f3") == []  # neither answers nor accepts
+
+
+def test_the_scan_and_the_lookups_run_while_the_search_waits_for_mdns(monkeypatch, closed_port):
+    # A port that takes the whole scan's timeout to accept, and a DNS that takes most of the wait:
+    # both within mDNS's wait, not after it.
+    monkeypatch.setattr(MEDIA, "NAME_WAIT", 0)
+
+    def accepts(address, port, timeout):
+        MEDIA.time.sleep(timeout)
+        return True
+
+    def name_of(address):
+        MEDIA.time.sleep(0.25)
+        return "late-but-in-time"
+
+    monkeypatch.setattr(MEDIA, "accepts", accepts)
+    started = MEDIA.time.monotonic()
+
+    found = MEDIA.discover("127.0.0.2/30", port=closed_port, wait=0.6, smb_port=445, name_of=name_of)
+
+    assert found == [("127.0.0.1", "late-but-in-time")]  # the lookup started when the port accepted, at 0.3 s
+    assert MEDIA.time.monotonic() - started < 0.6 + 0.2
+
+
+def test_a_host_that_dns_does_not_name_in_time_is_listed_by_its_address(monkeypatch, smb_port, closed_port):
+    monkeypatch.setattr(MEDIA, "NAME_WAIT", 0.2)
+    late = threading.Event()
+
+    def slow(address):
+        late.wait(5)
+        return "too-late"
+
+    for name_of in (lambda address: None, slow):
+        started = MEDIA.time.monotonic()
+        found = MEDIA.discover("127.0.0.2/30", port=closed_port, wait=0.3, smb_port=smb_port, name_of=name_of)
+        assert found == [("127.0.0.1", "127.0.0.1")]
+        assert MEDIA.time.monotonic() - started < 0.3 + 0.2 + 0.4  # the wait, NAME_WAIT and some slack
+    late.set()
+
+
+@pytest.mark.parametrize("answer, name", [
+    (("bpi-f3.lan", [], ["192.0.2.55"]), "bpi-f3"), (("DESKTOP-1A2B3C", [], []), "DESKTOP-1A2B3C"),
+    (("bad\x1b[2J.lan", [], []), "bad[2J"), (("x" * 100 + ".lan", [], []), "x" * 64),
+    ((".lan", [], []), None), (socket.herror(1, "Unknown host"), None), (socket.gaierror(-2, "Name unknown"), None),
+])
+def test_a_hosts_name_in_dns_is_the_first_label_of_its_address_s_name(monkeypatch, answer, name):
+    def gethostbyaddr(address):
+        assert address == "192.0.2.55"
+        if isinstance(answer, OSError):
+            raise answer
+        return answer
+
+    monkeypatch.setattr(MEDIA.socket, "gethostbyaddr", gethostbyaddr)
+
+    assert MEDIA.dns_name("192.0.2.55") == name
+
+
+def test_the_scan_tries_a_few_addresses_at_a_time_each_for_a_moment(monkeypatch):
+    monkeypatch.setattr(MEDIA, "SCAN_PARALLEL", 3)
+    lock, at_once, most, timeouts = threading.Lock(), [0], [0], []
+
+    def accepts(address, port, timeout):
+        with lock:
+            at_once[0] += 1
+            most[0] = max(most[0], at_once[0])
+            timeouts.append((port, timeout))
+        MEDIA.time.sleep(0.1)
+        with lock:
+            at_once[0] -= 1
+        return address.endswith(("3", "7"))
+
+    addresses = [f"192.0.2.{n}" for n in range(1, 11)]
+    found = MEDIA.scan(addresses, 445, 2.0, accepts=accepts)
+
+    assert found == ["192.0.2.3", "192.0.2.7"]  # in the order of the addresses
+    assert most[0] == 3 and len(timeouts) == 10
+    assert all(port == 445 and 0 < timeout <= MEDIA.SCAN_TIMEOUT for port, timeout in timeouts)
+
+
+def test_the_scan_ends_within_its_wait_whatever_the_addresses_do(monkeypatch):
+    monkeypatch.setattr(MEDIA, "SCAN_PARALLEL", 2)
+    monkeypatch.setattr(MEDIA, "SCAN_TIMEOUT", 0.1)
+
+    def hangs(address, port, timeout):
+        MEDIA.time.sleep(timeout)  # an address where nothing answers: the connection's own timeout
+        return False
+
+    started = MEDIA.time.monotonic()
+    assert MEDIA.scan([f"192.0.2.{n}" for n in range(1, 41)], 445, 0.25, accepts=hangs) == []
+    assert MEDIA.time.monotonic() - started < 0.25 + 0.2
+
+
+def test_a_whole_lan_is_scanned_while_the_search_waits_for_the_mdns_answers():
+    # every address of the largest LAN searched, SCAN_PARALLEL at a time, each tried for SCAN_TIMEOUT
+    rounds = -(-len(MEDIA.sweep("192.0.2.5/24")) // MEDIA.SCAN_PARALLEL)
+
+    assert rounds * MEDIA.SCAN_TIMEOUT < MEDIA.MDNS_WAIT
+
+
+def test_an_address_accepts_when_its_port_does(smb_port, closed_port):
+    assert MEDIA.accepts("127.0.0.1", smb_port, 1) is True
+    assert MEDIA.accepts("127.0.0.1", closed_port, 1) is False
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="needs 127.0.0.3, which only Linux's loopback holds")
+def test_an_answer_from_an_address_that_was_not_asked_is_left_out(closed_port):
+    # 127.0.0.0/30 asks 127.0.0.1 only, not its own 127.0.0.2 nor 127.0.0.3, its broadcast address.
+    asked, other = (socket.socket(socket.AF_INET, socket.SOCK_DGRAM) for _ in range(2))
+    asked.bind(("127.0.0.1", 0))
+    port = asked.getsockname()[1]
+    other.bind(("127.0.0.3", port))
+
+    def answer():
+        data, client = asked.recvfrom(9000)
+        ident = struct.unpack(">H", data[:2])[0]
+        other.sendto(_mdns_answer(ident, b"INTRUDER"), client)
+
+    thread = threading.Thread(target=answer, daemon=True)
+    thread.start()
+    try:
+        found = MEDIA.discover("127.0.0.2/30", port=port, wait=1.0, smb_port=closed_port, name_of=lambda address: None)
+    finally:
+        thread.join(5)
+        asked.close()
+        other.close()
+
+    assert found == []
+
+
+# The SMB layer, against a stand-in of python3-smbc (pysmbc over libsmbclient)
+
+class _Entry(types.SimpleNamespace):
+    pass
+
+
+@pytest.fixture
+def fake_smbc(monkeypatch) -> types.SimpleNamespace:
+    """A module `smbc` whose Context serves smb://192.0.2.10/ as libsmbclient lists it, and raises
+    for anything else a RuntimeError, which pysmbc raises for an errno it has no class for. As
+    libsmbclient 4.22 of Debian 13 does, it refuses every call with EINVAL, as a ValueError, while
+    optionNoAutoAnonymousLogin is set: that option takes the guest's empty password for none."""
+    class NoEntryError(RuntimeError):
+        pass
+
+    dirs = {
+        "smb://192.0.2.10/": [_Entry(name="WORKGROUP", smbc_type=1), _Entry(name="Movies", smbc_type=3),
+                              _Entry(name="Printer", smbc_type=4), _Entry(name="IPC$", smbc_type=6),
+                              _Entry(name="My Films", smbc_type=3)],
+        "smb://192.0.2.10/Movies": [_Entry(name=".", smbc_type=7), _Entry(name="a.mkv", smbc_type=8)],
+        "smb://192.0.2.10/My%20Films/a%20b/c%23d": [_Entry(name=".", smbc_type=7), _Entry(name="..", smbc_type=7),
+                                                    _Entry(name="Sub", smbc_type=7), _Entry(name="x.mkv", smbc_type=8),
+                                                    _Entry(name="link", smbc_type=9)],
+    }
+    files = {"smb://192.0.2.10/Movies/a.mkv": (stat.S_IFREG | 0o644, b"0123456789"),
+             "smb://192.0.2.10/Movies/Sub": (stat.S_IFDIR | 0o755, b"")}
+    state = types.SimpleNamespace(contexts=[], opened=[], probed=[], NoEntryError=NoEntryError)
+
+    class File:
+        def __init__(self, mode, data):
+            self.mode, self.data, self.at, self.closed = mode, data, 0, False
+
+        def fstat(self):
+            return (self.mode, 0, 0, 1, 0, 0, len(self.data), 0, 0, 0)
+
+        def seek(self, offset, whence=0):
+            self.at = offset
+            return offset
+
+        def read(self, size):
+            chunk = self.data[self.at:self.at + size]
+            self.at += len(chunk)
+            return chunk
+
+        def close(self):
+            self.closed = True
+
+    class Dir:
+        def __init__(self, entries):
+            self.entries = entries
+
+        def getdents(self):
+            return list(self.entries)
+
+    class Context:
+        def __init__(self, auth_fn=None):
+            self.auth_fn, self.optionNoAutoAnonymousLogin, self.timeout, self.port = auth_fn, False, 20000, 0
+            state.contexts.append(self)
+
+        def refused(self):
+            if self.optionNoAutoAnonymousLogin:
+                raise ValueError(22, "Invalid argument")
+
+        def opendir(self, url):
+            state.opened.append(url)
+            self.refused()
+            if url not in dirs:
+                raise NoEntryError(2, "No such file or directory")
+            return Dir(dirs[url])
+
+        def open(self, url, flags=os.O_RDONLY, mode=0):
+            state.opened.append(url)
+            self.refused()
+            if url not in files or flags != os.O_RDONLY:
+                raise NoEntryError(2, "No such file or directory")
+            state.file = File(*files[url])
+            return state.file
+
+    def reachable(host):  # 192.0.2.10 accepts on port 445, 192.0.2.99 is gone
+        state.probed.append(host)
+        if host != "192.0.2.10":
+            raise TimeoutError("timed out")
+
+    monkeypatch.setitem(sys.modules, "smbc", types.SimpleNamespace(Context=Context, NoEntryError=NoEntryError))
+    monkeypatch.setattr(MEDIA.Smb, "reachable", staticmethod(reachable))
+    return state
+
+
+def test_the_smb_layer_signs_in_as_guest_with_an_empty_password(fake_smbc):
+    MEDIA.Smb()
+
+    (context,) = fake_smbc.contexts
+    assert context.auth_fn("192.0.2.10", "Movies", "WORKGROUP", "", "") == ("WORKGROUP", "guest", "")
+    assert context.optionNoAutoAnonymousLogin is False  # libsmbclient 4.22 refuses the guest with it
+    assert context.timeout == 5000  # milliseconds: a host that stops answering holds the server 5 s at most
+    assert context.port == 445  # never NetBIOS's 139, which the UNOS boards drop
+
+
+def test_the_smb_layer_lists_the_file_shares_and_the_folders_and_files(fake_smbc):
+    smb = MEDIA.Smb()
+
+    assert smb.shares("192.0.2.10") == ["Movies", "My Films"]
+    assert smb.listdir("192.0.2.10", "My Films", "a b/c#d") == [("Sub", True), ("x.mkv", False)]
+    assert smb.opens("192.0.2.10", "Movies") is True and smb.opens("192.0.2.10", "My Films") is False
+    assert fake_smbc.opened[:2] == ["smb://192.0.2.10/", "smb://192.0.2.10/My%20Films/a%20b/c%23d"]
+
+
+def test_the_smb_layer_opens_files_only_and_turns_its_errors_into_oserror(fake_smbc):
+    smb = MEDIA.Smb()
+
+    f, size = smb.open("192.0.2.10", "Movies", "a.mkv")
+    f.seek(7)
+    assert (size, f.read(10)) == (10, b"789")
+    f.close()
+    assert fake_smbc.file.closed
+    with pytest.raises(OSError):
+        smb.open("192.0.2.10", "Movies", "Sub")  # a folder
+    assert fake_smbc.file.closed
+    for call in (lambda: smb.open("192.0.2.10", "Movies", "missing.mkv"), lambda: smb.shares("192.0.2.99"),
+                 lambda: smb.listdir("192.0.2.10", "Movies", "missing")):
+        with pytest.raises(OSError):
+            call()
+
+
+def test_the_smb_layer_asks_libsmbclient_nothing_of_a_host_whose_port_does_not_accept(fake_smbc):
+    smb = MEDIA.Smb()
+
+    for call in (lambda: smb.shares("192.0.2.99"), lambda: smb.listdir("192.0.2.99", "Movies", ""),
+                 lambda: smb.open("192.0.2.99", "Movies", "a.mkv")):
+        with pytest.raises(OSError):
+            call()
+    assert fake_smbc.probed == ["192.0.2.99"] * 3 and fake_smbc.opened == []
+
+
+def test_a_host_is_reachable_when_its_smb_port_accepts(monkeypatch):
+    listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    listener.bind(("127.0.0.1", 0))
+    listener.listen(1)
+    monkeypatch.setattr(MEDIA, "SMB_PORT", listener.getsockname()[1])
+    try:
+        MEDIA.Smb.reachable("127.0.0.1")
+    finally:
+        listener.close()
+    with pytest.raises(OSError):
+        MEDIA.Smb.reachable("127.0.0.1")  # nothing listens there any more
+
+
+@pytest.mark.parametrize("lan, smbc, net", [("", "missing", None), ("192.0.2.5/24", "missing", None),
+                                            ("192.0.2.5/24", "fake", "192.0.2.5/24")])
+def test_the_server_starts_with_or_without_the_network(monkeypatch, request, capsys, lan, smbc, net):
+    # Without a LAN, or without python3-smbc, the menu and the pools' videos are still served.
+    if smbc == "fake":
+        request.getfixturevalue("fake_smbc")
+    else:
+        monkeypatch.setitem(sys.modules, "smbc", None)  # import smbc raises ImportError
+    started = []
+    monkeypatch.setattr(MEDIA, "ThreadingHTTPServer", lambda address, handler: types.SimpleNamespace(
+        serve_forever=lambda: started.append((address, handler.net))))
+    for name in ("root", "www", "net"):
+        monkeypatch.setattr(MEDIA.Handler, name, getattr(MEDIA.Handler, name))
+    monkeypatch.setattr(sys, "argv", ["k1-media.py", "--lan", lan])
+
+    MEDIA.main()
+
+    ((address, network),) = started
+    assert address == ("127.0.0.1", 8090) and (network and network.lan) == net
+    assert ("no network shares" in capsys.readouterr().err) == (lan != "" and smbc == "missing")
+
+
 # k1-tv-host.sh and the container it starts
 
 RK3588 = Path("/dev/mpp_service").exists()
+PC = any(Path("/dev/dri/by-path").glob("pci-*-card"))  # Intel graphics, as the kitchen PC's (Dockerfile.x86)
+NOT_K1 = "the K1's branch runs only where /dev/mpp_service and a PCI graphics card are missing"
 
 
 @pytest.fixture
 def fake_host(tmp_path: Path) -> tuple[dict[str, str], Path]:
     """PATH with a docker that records each call's arguments, each ended by a NUL and `---` after
-    them, so that a newline stays inside its argument, and a readlink, seq and sleep that make
-    start() take the K1's branch at once."""
+    them, so that a newline stays inside its argument, an ip that shows a host on Wi-Fi at
+    192.0.2.5/24, and a readlink, seq and sleep that make start() take the K1's branch at once."""
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     calls = tmp_path / "docker-calls"
@@ -274,6 +1001,13 @@ def fake_host(tmp_path: Path) -> tuple[dict[str, str], Path]:
         "docker": f'#!/bin/sh\nfor a in "$@"; do printf "%s\\000" "$a"; done >> "{calls}"\n'
                   f'printf -- "---\\000" >> "{calls}"\nexit "${{DOCKER_EXIT:-0}}"\n',
         "readlink": '#!/bin/sh\nfor a in "$@"; do last=$a; done\necho "$last"\n',  # the path as given
+        "ip": '#!/bin/sh\ncase "$*" in\n'
+              '  "-4 route show default") echo "default via 192.0.2.1 dev wlp2s0 proto dhcp src 192.0.2.5 metric 600" ;;\n'
+              '  "-4 -o addr show dev wlp2s0 scope global") printf "%s\\\\       %s\\n" '
+              '"3: wlp2s0    inet 192.0.2.5/24 brd 192.0.2.255 scope global dynamic noprefixroute wlp2s0" '
+              '"valid_lft 23943sec preferred_lft 23943sec" ;;\n'
+              '  *) exit 1 ;;\n'
+              'esac\n',
         "seq": "#!/bin/sh\n",  # no wait for the K1's HDMI sound card
         "sleep": "#!/bin/sh\n",
     }
@@ -313,7 +1047,7 @@ def media_root(tmp_path: Path) -> Path:
     return root
 
 
-@pytest.mark.skipif(RK3588, reason="the K1's branch runs only where /dev/mpp_service is missing")
+@pytest.mark.skipif(RK3588 or PC, reason=NOT_K1)
 @pytest.mark.parametrize("slash", ["", "/"])
 def test_start_runs_the_container_with_exactly_these_arguments(fake_host, media_root, slash):
     env, calls = fake_host
@@ -348,10 +1082,12 @@ def test_start_runs_the_container_with_exactly_these_arguments(fake_host, media_
         "--device", "/dev/snd", "--device", "/dev/input",
         "-v", "/run/udev:/run/udev:ro", "-v", f"{data}:/data", "-v", f"{media_root}:/media:ro",
         # WebKit's sandbox is off, as Cog on DRM needs (ADR-0510); no port, no privilege
-        "-e", "WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1", "k1/cog:latest"]]
+        "-e", "WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1",
+        # the LAN whose shares k1-media.py searches (ADR-0512)
+        "-e", "K1_TV_LAN=192.0.2.5/24", "k1/cog:latest"]]
 
 
-@pytest.mark.skipif(RK3588, reason="the K1's branch runs only where /dev/mpp_service is missing")
+@pytest.mark.skipif(RK3588 or PC, reason=NOT_K1)
 def test_a_hidden_folder_that_cannot_be_hidden_stops_the_start(fake_host, media_root):
     env, calls = fake_host
     (media_root / "data" / ".odd:name").mkdir()
@@ -362,7 +1098,7 @@ def test_a_hidden_folder_that_cannot_be_hidden_stops_the_start(fake_host, media_
     assert done.stderr == f"k1-tv: cannot hide {media_root}/data/.odd:name\n"
 
 
-@pytest.mark.skipif(RK3588, reason="the K1's branch runs only where /dev/mpp_service is missing")
+@pytest.mark.skipif(RK3588 or PC, reason=NOT_K1)
 def test_a_walk_of_the_pools_that_fails_stops_the_start(fake_host, tmp_path):
     env, calls = fake_host
 
@@ -372,7 +1108,7 @@ def test_a_walk_of_the_pools_that_fails_stops_the_start(fake_host, tmp_path):
     assert done.stderr.endswith("k1-tv: cannot list the folders to hide\n")
 
 
-@pytest.mark.skipif(RK3588, reason="the K1's branch runs only where /dev/mpp_service is missing")
+@pytest.mark.skipif(RK3588 or PC, reason=NOT_K1)
 def test_a_name_with_newlines_stays_one_argument(fake_host, media_root):
     # A pool's names come from whoever made its files, a foreign disk imported as a pool included:
     # none of them becomes an option of docker run.
@@ -387,16 +1123,113 @@ def test_a_name_with_newlines_stays_one_argument(fake_host, media_root):
     assert "/media/data/.x\n--privileged=true\n--label=a:ro,size=4k" in run
 
 
+@pytest.mark.skipif(RK3588 or PC, reason=NOT_K1)
+def test_a_host_without_a_default_route_passes_no_lan(fake_host, media_root, tmp_path):
+    env, calls = fake_host
+    (tmp_path / "bin" / "ip").write_text("#!/bin/sh\nexit 0\n")
+
+    done = _start(env, media_root, media_root / "data")
+
+    assert done.returncode == 0, done.stdout + done.stderr
+    run = _calls(calls)[1]
+    assert run[-3:] == ["-e", "K1_TV_LAN=", "k1/cog:latest"]
+
+
+def test_the_container_gives_the_lan_to_the_media_server():
+    # k1-tv.sh, the container's loop, starts k1-media.py with the LAN that the host passed.
+    loop = (TV / "k1-tv.sh").read_text()
+
+    assert re.findall(r"^python3 /usr/local/bin/k1-media\.py .*$", loop, re.M) == [
+        'python3 /usr/local/bin/k1-media.py --root /media --lan "${K1_TV_LAN:-}" &']
+
+
 def test_the_rk3588_gets_its_own_device_nodes():
     # start()'s other branch, which runs only where /dev/mpp_service is: read from the script.
     body = re.search(r"^start\(\) \{\n(.*?)^\}", HOST_SCRIPT.read_text(), re.M | re.S)
     assert body
-    rk3588 = re.split(r"^\s*else\b", body.group(1), maxsplit=1, flags=re.M)[0].replace("\\\n", " ")
+    rk3588 = re.split(r"^\s*(?:elif|else)\b", body.group(1), maxsplit=1, flags=re.M)[0].replace("\\\n", " ")
 
     assert re.findall(r'--device ("[^"]*"|\S+)', rk3588) == [
         '"$(readlink -f $BY/platform-display-subsystem-card)"', '"$(readlink -f $BY/platform-display-subsystem-render)"',
         "/dev/mali0", "/dev/mpp_service", "/dev/rga", "/dev/dma_heap"]
     assert '-e K1_TV_SOUND=rockchiphdmi$((${port:-1} - 1))' in rk3588
+
+
+def test_a_pc_gets_its_gpus_nodes_its_sound_card_and_leaves_power_to_the_host():
+    # start()'s branch for a PC with Intel graphics, which runs only where a PCI graphics card is
+    body = re.search(r"^start\(\) \{\n(.*?)^\}", HOST_SCRIPT.read_text(), re.M | re.S)
+    assert body
+    pc = re.search(r'^\s*elif compgen -G "\$BY/pci-\*-card" >/dev/null; then\n(.*?)^\s*else\b', body.group(1), re.M | re.S)
+    assert pc
+    commands = [line.strip() for line in pc.group(1).splitlines() if line.strip() and not line.strip().startswith("#")]
+
+    assert commands == [
+        'for n in "$BY"/pci-*; do set -- "$@" --device "$(readlink -f "$n")"; done',  # the display and render nodes
+        "sound=${K1_TV_PC_SOUND:-}",  # the card the PC names while it is there, else the HDMI of Intel's HD Audio
+        'grep -q "\\[${sound%%,*} *\\]" /proc/asound/cards 2>/dev/null || sound=PCH,3',
+        'set -- "$@" -e K1_TV_POWER=host -e K1_TV_SOUND="$sound"']
+
+
+def _watch(tmp_path: Path, env: dict[str, str], overrides: str = "", sleeps: int = 60) -> tuple[str, list[str]]:
+    """watch() of the sourced script on a fake clock that starts at 1000 and gains 2 s with each
+    sleep, and `slept` more once, for that many sleeps: its log and what it did (starts and
+    suspends, with the clock). By default no display is connected, nobody is logged in, nothing
+    plays and no reboot is due."""
+    clock, did = tmp_path / "clock", tmp_path / "did"
+    clock.write_text("1000")
+    script = f'''
+. "$1"
+date() {{ if [ "$1" = +%s ]; then cat "{clock}"; else command date "$@"; fi; }}
+sleep() {{ echo $(($(cat "{clock}") + 2 + slept)) > "{clock}"; slept=0; sleeps=$((sleeps + 1)); [ "$sleeps" -lt {sleeps} ] || exit 0; }}
+systemctl() {{ echo "systemctl $* at $(cat "{clock}")" >> "{did}"; }}
+start() {{ echo "start at $(cat "{clock}")" >> "{did}"; }}
+connected() {{ :; }}
+running() {{ true; }}
+inputs() {{ echo same; }}
+who() {{ :; }}
+playing() {{ false; }}
+reboot_soon() {{ false; }}
+stat() {{ return 1; }}
+docker() {{ :; }}
+CLOCK="{clock}" DID="{did}"
+{overrides}
+sleeps=0 slept=0
+watch
+'''
+    done = subprocess.run(["bash", "-c", script, "test", str(HOST_SCRIPT)],
+                          env={**env, "K1_TV_DATA": str(tmp_path / "data")}, capture_output=True, text=True, timeout=60)
+    assert done.returncode == 0, done.stdout + done.stderr
+    return done.stdout, did.read_text().splitlines() if did.exists() else []
+
+
+SHOWN = 'connected() { echo /sys/class/drm/card1-HDMI-A-3/status; }'
+
+
+@pytest.mark.parametrize("variables, overrides, sleeps, did", [
+    # no display for K1_TV_SLEEP_AFTER, but not before WAKE_GRACE after the start or a wake
+    ({"K1_TV_SLEEP_AFTER": "15"}, "", 70, ["systemctl suspend at 1060", "systemctl suspend at 1120"]),
+    ({"K1_TV_SLEEP_AFTER": "15"}, SHOWN, 70, ["start at 1000"]),  # a display: no sleep
+    # nothing played and no key for K1_TV_IDLE_SLEEP
+    ({"K1_TV_IDLE_SLEEP": "100"}, SHOWN, 60, ["start at 1000", "systemctl suspend at 1100"]),
+    ({"K1_TV_IDLE_SLEEP": "100"}, SHOWN + "\nplaying() { true; }", 90, ["start at 1000"]),
+    # the last key or move of a remote (k1-keys.py touches /data/input), counted from its time
+    ({"K1_TV_IDLE_SLEEP": "100"}, SHOWN + "\nstat() { echo 1050; }", 90, ["start at 1000", "systemctl suspend at 1150"]),
+    # someone logged in, or a reboot due within 10 minutes: no sleep
+    ({"K1_TV_SLEEP_AFTER": "15"}, 'who() { echo "xuser pts/0"; }', 70, []),
+    ({"K1_TV_SLEEP_AFTER": "15"}, "reboot_soon() { true; }", 70, []),
+    # a wake 20 s later, told by the clock's jump: the next suspend no sooner than 60 s after it
+    ({"K1_TV_SLEEP_AFTER": "15"}, 'systemctl() { echo "systemctl $* at $(cat "$CLOCK")" >> "$DID"; slept=20; }', 80,
+     ["systemctl suspend at 1060", "systemctl suspend at 1142"]),
+    # the boards set neither: they never sleep
+    ({}, "", 120, []),
+])
+def test_a_pc_sleeps_without_a_display_or_after_a_while_with_nothing_played(fake_host, tmp_path, variables,
+                                                                            overrides, sleeps, did):
+    env, _ = fake_host
+    log, done = _watch(tmp_path, {**env, **variables}, overrides, sleeps)
+
+    assert done == did
+    assert log.count(", suspending") == sum("suspend" in line for line in did)
 
 
 @pytest.mark.parametrize("exit_code", [0, 1])
@@ -448,15 +1281,42 @@ def test_the_power_rule_takes_the_power_switch_tag_from_usb_input_devices_only()
     ]
     # systemd's 70-power-switch.rules adds the tag, and udev reads the rules files in the order of
     # their names: the rule is installed under a name that sorts after it.
-    installed = set(re.findall(r"/etc/udev/rules\.d/([\w.-]+\.rules)",
+    installed = set(re.findall(r"/etc/udev/rules\.d/([\w.-]*power[\w.-]*\.rules)",  # not the PC's wake rule
                                (TV / "k1-tv-power.rules").read_text() + HOST_SCRIPT.read_text()
                                + (TV / "AGENTS.md").read_text()))
     assert installed == {"72-k1-tv-power.rules"} and sorted(["70-power-switch.rules", *installed])[0][:2] == "70"
 
 
+# The PC's host files (tv/pc/)
+
+def test_each_of_the_pcs_host_files_says_where_it_is_installed_as_tv_agents_md_does():
+    agents = (TV / "AGENTS.md").read_text()
+    files = sorted((TV / "pc").iterdir())
+
+    assert [f.name for f in files] == ["20auto-upgrades", "52k1-tv-unattended-upgrades", "72-k1-tv-pc-wakeup.rules",
+                                       "k1-tv-grub.cfg", "k1-tv-local.conf", "k1-tv-pc-power.conf", "k1-tv-reboot-wake"]
+    for f in files:
+        installed = re.findall(r"Installed as (/[\w./-]+?)[.,]?(?:\s|$)", f.read_text())
+        assert len(installed) == 1, f.name
+        assert f"pc/{f.name} {installed[0]}" in " ".join(agents.split()), f.name
+    assert os.access(TV / "pc" / "k1-tv-reboot-wake", os.X_OK)  # systemd runs the files of system-sleep
+
+
+def test_the_pcs_remote_keeps_its_power_key_for_logind_which_suspends_the_pc():
+    logind = configparser.ConfigParser(interpolation=None)
+    logind.optionxform = str  # type: ignore[assignment,method-assign]
+    logind.read_string((TV / "pc" / "k1-tv-pc-power.conf").read_text())
+    rules = [line for line in (TV / "pc" / "72-k1-tv-pc-wakeup.rules").read_text().splitlines()
+             if line.strip() and not line.startswith("#")]
+
+    assert dict(logind["Login"]) == {"HandlePowerKey": "suspend", "HandleSuspendKey": "suspend"}
+    assert rules[0] == 'ACTION!="add", GOTO="k1_tv_wakeup_end"' and rules[-1] == 'LABEL="k1_tv_wakeup_end"'
+    assert all(rule.endswith('TEST=="power/wakeup", ATTR{power/wakeup}="enabled"') for rule in rules[1:-1])
+
+
 # The image recipes
 
-RECIPES = ("Dockerfile", "Dockerfile.rk3588")
+RECIPES = ("Dockerfile", "Dockerfile.rk3588", "Dockerfile.x86")
 
 
 def _stages(name: str) -> list[list[str]]:
@@ -472,7 +1332,7 @@ def _stages(name: str) -> list[list[str]]:
     return stages
 
 
-def test_both_images_copy_and_build_the_same_kiosk_files():
+def test_every_image_copies_and_builds_the_same_kiosk_files():
     def kiosk(stage):
         return [step for step in stage if step.startswith(("COPY ", "CMD ")) and "--from=bianbu" not in step
                 and "--from=rockchip" not in step and "--from=cog" not in step and "pick-deps" not in step]
@@ -482,34 +1342,78 @@ def test_both_images_copy_and_build_the_same_kiosk_files():
         return [step for step in stage if step.startswith(("COPY ", "RUN pc="))]
 
     finals = {name: kiosk(_stages(name)[-1]) for name in RECIPES}
-    assert finals["Dockerfile"] == finals["Dockerfile.rk3588"]
-    assert native("Dockerfile") == native("Dockerfile.rk3588")
+    assert all(final == finals["Dockerfile"] for final in finals.values()), finals
+    assert all(native(name) == native("Dockerfile") for name in RECIPES)
     assert finals["Dockerfile"][-1] == 'CMD ["sh", "/usr/local/bin/k1-tv.sh"]'
 
 
-def test_every_file_the_recipes_copy_is_in_tv():
+def test_every_image_installs_the_smb_client_of_the_network_shares():
+    # k1-media.py reads the network's shares through Debian's python3-smbc (ADR-0512).
     for name in RECIPES:
+        installs = [step for step in _stages(name)[-1] if step.startswith("RUN apt-get update")]
+        assert any(re.search(r"--no-install-recommends\b.* python3-smbc\b", step) for step in installs), name
+
+
+def test_every_file_the_recipes_copy_is_in_their_folder():
+    # the images' recipes build from tv/, the PC's screenshot tool from tv/test-tools/
+    for name in (*RECIPES, "test-tools/Dockerfile.shot-x86"):
+        folder = (TV / name).parent
         for stage in _stages(name):
             for step in stage:
                 if step.startswith("COPY ") and "--from=" not in step:
                     sources = step.split()[1:-1]
-                    assert sources and all((TV / source).exists() for source in sources), (name, step)
+                    assert sources and all((folder / source).exists() for source in sources), (name, step)
 
 
-def test_every_fetched_source_is_pinned_by_its_full_commit():
-    text = (TV / "Dockerfile.rk3588").read_text()
+COG = ("https://github.com/Igalia/cog", "COG_COMMIT")
+
+
+@pytest.mark.parametrize("name, pinned, fetched, patches", [
+    ("Dockerfile.rk3588", {"MPP_COMMIT", "GST_RK_COMMIT", "LIBMALI_COMMIT", "COG_COMMIT"},
+     [COG, ("https://github.com/nyanmisaka/rk-mirrors", "GST_RK_COMMIT"), ("https://github.com/rockchip-linux/mpp", "MPP_COMMIT")],
+     ["cog-drm-rk3588.patch"]),
+    # the PC's Cog: the RK3588's patch for connectors without modes, and i915's cursor size
+    ("Dockerfile.x86", {"COG_COMMIT"}, [COG], ["cog-drm-rk3588.patch", "cog-drm-x86-cursor.patch"]),
+])
+def test_every_fetched_source_is_pinned_by_its_full_commit(name, pinned, fetched, patches):
+    text = (TV / name).read_text()
     pins = dict(re.findall(r"^ARG (\w+_COMMIT)=(\S+)$", text, re.M))
 
-    assert set(pins) == {"MPP_COMMIT", "GST_RK_COMMIT", "LIBMALI_COMMIT", "COG_COMMIT"}
+    assert set(pins) == pinned
     assert all(re.fullmatch(r"[0-9a-f]{40}", commit) for commit in pins.values()), pins
-    fetched = re.findall(r"git fetch -q --depth 1 (\S+) \"\$(\w+)\"", text)
-    assert sorted(fetched) == [("https://github.com/Igalia/cog", "COG_COMMIT"),
-                               ("https://github.com/nyanmisaka/rk-mirrors", "GST_RK_COMMIT"),
-                               ("https://github.com/rockchip-linux/mpp", "MPP_COMMIT")]
-    assert "https://raw.githubusercontent.com/JeffyCN/mirrors/$LIBMALI_COMMIT" in text
-    assert "git apply /src/cog-drm-rk3588.patch" in text
-    touched = re.findall(r"^diff --git a/(\S+) b/", (TV / "cog-drm-rk3588.patch").read_text(), re.M)
-    assert touched and all(path.startswith("platform/drm/") for path in touched)
+    assert sorted(re.findall(r"git fetch -q --depth 1 (\S+) \"\$(\w+)\"", text)) == fetched
+    if "LIBMALI_COMMIT" in pinned:
+        assert "https://raw.githubusercontent.com/JeffyCN/mirrors/$LIBMALI_COMMIT" in text
+    assert re.findall(r"git apply /src/(\S+)", text) == patches
+    for patch in patches:  # the DRM platform only, the one library rebuilt from Cog's tree
+        touched = re.findall(r"^diff --git a/(\S+) b/", (TV / patch).read_text(), re.M)
+        assert touched and all(path.startswith("platform/drm/") for path in touched), patch
+    # both patches are made against the same commit of Cog: the RK3588's
+    assert pins["COG_COMMIT"] == dict(re.findall(r"^ARG (COG_COMMIT)=(\S+)$", (TV / "Dockerfile.rk3588").read_text(), re.M))[
+        "COG_COMMIT"]
+
+
+@pytest.mark.parametrize("patch", ["cog-drm-rk3588.patch", "cog-drm-x86-cursor.patch"])
+def test_each_patch_of_cog_applies_to_the_lines_it_names(tmp_path, patch):
+    # git apply against a stand-in of the files it changes, with its old lines where its hunks put
+    # them: a hunk whose counts or lines do not add up fails the image's build only on its host.
+    for chunk in re.split(r"^diff --git ", (TV / patch).read_text(), flags=re.M)[1:]:
+        path = re.search(r"^--- a/(\S+)$", chunk, re.M)
+        assert path, chunk[:80]
+        lines: dict[int, str] = {}
+        for hunk in re.finditer(r"^@@ -(\d+),\d+ \+\d+,\d+ @@.*\n((?:[ +-].*\n?)*)", chunk, re.M):
+            at = int(hunk.group(1))
+            for line in hunk.group(2).splitlines():
+                if not line.startswith("+"):
+                    lines[at], at = line[1:], at + 1
+        target = tmp_path / path.group(1)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text("".join(lines.get(n, f"/* line {n} */") + "\n" for n in range(1, max(lines) + 10)))
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+
+    done = subprocess.run(["git", "apply", "--check", str(TV / patch)], cwd=tmp_path, capture_output=True, text=True)
+
+    assert done.returncode == 0, done.stderr
 
 
 def _run_commands(name: str) -> list[list[list[str]]]:
@@ -521,6 +1425,7 @@ def _run_commands(name: str) -> list[list[list[str]]]:
 @pytest.mark.parametrize("name, edited", [
     ("Dockerfile", {"/opt/bianbu/gst/libgstspacemitcodec.so": "!"}),
     ("Dockerfile.rk3588", {"osal/mpp_soc.c": "", "gst/rockchipmpp/gstmppvideodec.c": ""}),
+    ("Dockerfile.x86", {}),
 ])
 def test_each_edit_of_a_fetched_file_is_checked_in_the_same_step(name, edited):
     # A sed whose line has moved upstream changes nothing: the grep after it fails the build
@@ -604,6 +1509,18 @@ def test_isTypeSupported_checks_the_parameters_that_youtube_probes(parameters, s
     assert _yt([["type", f'video/webm; codecs="vp09.00.51.08"{parameters}']]) == [supported]
 
 
+@pytest.mark.parametrize("codecs, supported", [
+    ("vp09.00.51.08", True), ("vp09.02.51.10.01.09.01.09.00", True),  # SDR: BT.709's transfer
+    ("vp09.02.51.10.01.09.16.09.00", False), ("vp09.02.51.10.01.09.18.09.00", False),  # HDR: PQ, HLG
+    ("av01.0.12M.08", True), ("av01.0.12M.10.0.110.09.01.09.0", True),
+    ("av01.0.12M.10.0.110.09.16.09.0", False), ("av01.0.12M.10.0.110.09.18.09.0", False),
+    ("vp09.00.51.08, vp09.02.51.10.01.09.16.09.00", False),
+])
+def test_no_hdr_stream_is_supported_which_the_display_would_show_washed_out(codecs, supported):
+    assert _yt([["type", f'video/webm; codecs="{codecs}"']]) == [supported]
+    assert _yt([["type", 'video/webm; codecs="vp09.00.51.08"; eotf=smpte2084']]) == [False]
+
+
 def test_a_type_that_webkit_refuses_stays_refused():
     assert _yt([["type", "video/x-unknown; width=1920"], ["type", AV1_4K60]]) == [False, True]
 
@@ -621,7 +1538,10 @@ def test_mediaCapabilities_answers_like_isTypeSupported():
         ["info", {"type": "media-source", "video": {**video, "contentType": "video/x-unknown"}}],
         ["info", {"type": "media-source", "audio": {"contentType": 'audio/webm; codecs="opus"'}}],
         ["info", {"type": "media-source"}],
-    ]) == [yes, no, no, no, yes, no]
+        ["info", {"type": "media-source", "video": {**video, "hdrMetadataType": "smpteSt2086"}}],
+        ["info", {"type": "media-source", "video": {**video, "transferFunction": "pq"}}],
+        ["info", {"type": "media-source", "video": {**video, "transferFunction": "srgb"}}],
+    ]) == [yes, no, no, no, yes, no, no, no, yes]
 
 
 def test_a_browser_with_mediaCapabilities_keeps_its_own():

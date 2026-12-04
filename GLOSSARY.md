@@ -322,14 +322,25 @@ memory in use, over the last hour, which the supervisor keeps in RAM from its st
 Resource Monitor shows with the live values of the stats socket (ADR-0399). Avoid: metrics,
 statistics database.
 
-**HDMI kiosk**: The menu of YouTube TV and of the pools' videos that a board shows on its HDMI
-display while one is connected, instead of the OS console: Cog on DRM in the container `k1-tv`,
-started by the host's `k1-tv.service` and driven by a BLE air-mouse remote, built from `tv/`. It
-is no part of UNOS's release (ADR-0510). Avoid: TV app, media center, kiosk mode (a browser's).
+**HDMI kiosk**: The menu of YouTube TV and of the videos of the pools and of the kiosk's network
+shares that a board, or the kitchen's mini PC (ADR-0513), shows on its HDMI display while one is
+connected, instead of the OS console: Cog on DRM in the container `k1-tv`, started by the host's
+`k1-tv.service` and driven by a BLE air-mouse remote, built from `tv/`. It is no part of UNOS's
+release (ADR-0510). Avoid: TV app, media center, kiosk mode (a browser's).
 
-**Kiosk image**: The image `k1/cog:latest` that a board builds from `tv/`: the BPI-F3 from
-`tv/Dockerfile`, the BPI-W3 from `tv/Dockerfile.rk3588`, both with the same kiosk files (ADR-0510).
-Avoid: Cog image.
+**Kiosk image**: The image `k1/cog:latest` that a host of the kiosk builds from `tv/`: the BPI-F3
+from `tv/Dockerfile`, the BPI-W3 from `tv/Dockerfile.rk3588`, the kitchen PC from
+`tv/Dockerfile.x86`, all with the same kiosk files (ADR-0510, ADR-0513). Avoid: Cog image.
+
+**Kiosk's network shares**: The SMB shares of the LAN that the HDMI kiosk's video list shows under
+its network entry: those of the hosts that answer a unicast mDNS query for `_smb._tcp`, or whose
+port 445 accepts, and that open to the user `guest` with an empty password, read through
+libsmbclient, never mounted (ADR-0512). Avoid: network drives, mounts.
+
+**Kiosk's sleep timer**: The host script's suspend of a PC that runs the HDMI kiosk: after a while
+without a display, or with nothing played and no key of the remote, never while someone is logged
+in or a reboot is due; a key of the remote wakes the PC (ADR-0513). The boards never sleep. Avoid:
+screen off (the kiosk's own state), standby.
 
 **Screen off**: The HDMI kiosk's state after the remote's Power: Cog ends and `k1-blank` holds the
 display with every CRTC off, so that the display can sleep, until any key turns it on again at the

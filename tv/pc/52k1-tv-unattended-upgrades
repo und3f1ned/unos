@@ -1,0 +1,16 @@
+// k1-tv's PC: Ubuntu's security and regular updates install by themselves (apt-daily-upgrade.timer,
+// 20auto-upgrades), and a reboot they need happens at 04:00 (k1-tv-reboot-wake wakes the PC for it).
+// Installed as /etc/apt/apt.conf.d/52k1-tv-unattended-upgrades.
+Unattended-Upgrade::Allowed-Origins {
+        "${distro_id}:${distro_codename}";
+        "${distro_id}:${distro_codename}-security";
+        "${distro_id}ESMApps:${distro_codename}-apps-security";
+        "${distro_id}ESM:${distro_codename}-infra-security";
+        "${distro_id}:${distro_codename}-updates";
+};
+Unattended-Upgrade::Remove-Unused-Kernel-Packages "true";
+Unattended-Upgrade::Remove-New-Unused-Dependencies "true";
+Unattended-Upgrade::Remove-Unused-Dependencies "true";
+Unattended-Upgrade::Automatic-Reboot "true";
+Unattended-Upgrade::Automatic-Reboot-WithUsers "true";
+Unattended-Upgrade::Automatic-Reboot-Time "04:00";

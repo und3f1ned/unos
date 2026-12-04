@@ -1,0 +1,8 @@
+# k1-tv on a PC: the remote's dongle (ZhenYe Tech BLE Remote, USB 1915:1001) and the USB
+# controllers wake the suspended PC, so that any key of the remote wakes it.
+# Installed as /etc/udev/rules.d/72-k1-tv-pc-wakeup.rules.
+ACTION!="add", GOTO="k1_tv_wakeup_end"
+SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="1915", ATTR{idProduct}=="1001", TEST=="power/wakeup", ATTR{power/wakeup}="enabled"
+SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{bDeviceClass}=="09", TEST=="power/wakeup", ATTR{power/wakeup}="enabled"
+SUBSYSTEM=="pci", ATTR{class}=="0x0c0330", TEST=="power/wakeup", ATTR{power/wakeup}="enabled"
+LABEL="k1_tv_wakeup_end"

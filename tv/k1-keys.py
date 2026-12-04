@@ -4,7 +4,10 @@ the page still gets every key, and acts on these:
   Home (KEY_HOME, KEY_HOMEPAGE), or Back held for a second: Cog ends, and k1-tv.sh starts it
       again at the menu;
   Power: the screen goes off. Cog ends, and k1-tv.sh runs k1-blank, which turns the display off,
-      while /tmp/k1-tv/screen-off exists. Any key turns it on again, at the menu;
+      while /tmp/k1-tv/screen-off exists. Any key turns it on again, at the menu. With
+      K1_TV_POWER=host (a PC, k1-tv-host.sh) Power is the host's: its logind suspends it, and the
+      kiosk is as it was when the host wakes. With it too, any key or move touches /data/input (at
+      most every 10 s), the last input that the host's sleep timer counts from;
   VOL+ / VOL- / mute: the sound's level. It goes to /tmp/k1-tv/volume ("level muted"), which
       k1audiosink follows, and is kept in /data/volume;
   the air mouse (a remote's mouse mode): Cog's cursor, always on the screen, goes to its corner
@@ -27,6 +30,7 @@ KEY_ESC, KEY_HOME, KEY_MUTE, KEY_VOLUMEDOWN, KEY_VOLUMEUP, KEY_POWER, KEY_BACK, 
     1, 102, 113, 114, 115, 116, 158, 172
 HOME, BACK = {KEY_HOME, KEY_HOMEPAGE}, {KEY_ESC, KEY_BACK}
 BACK_HOLD, STEP, PARK_AFTER = 1.0, 5, 3.0
+POWER_IS_HOSTS = os.environ.get("K1_TV_POWER") == "host"
 SKIP = ("spacemit pwrkey", "Headset Jack", "rk805 pwrkey", "bt-powerkey", "rk-headset")  # the boards' own
 EVENT = struct.Struct("llHHi")  # struct input_event on a 64-bit kernel
 INJECT = struct.Struct("qqHHi")
@@ -85,7 +89,7 @@ class Keys:
         self.save_volume()
         self.back_down = {}  # (fd, code) -> when it went down, None once it acted
         self.toggled = self.stepped = 0.0
-        self.moved = self.ignore_moves = 0.0
+        self.moved = self.ignore_moves = self.touched = 0.0
         self.parked, self.park_at, self.cog = True, [], None
         log("devices:", ", ".join(sorted(set(self.fds.values()))), "| mice:", len(self.mice))
 
@@ -162,7 +166,7 @@ class Keys:
             self.volume(code)
         elif code == KEY_MUTE and value == 1:
             self.volume(code)
-        elif code == KEY_POWER and value == 1 and now - self.toggled > 1.0:
+        elif code == KEY_POWER and value == 1 and not POWER_IS_HOSTS and now - self.toggled > 1.0:
             self.toggled = now
             self.screen(False)
         elif code in HOME and value == 1:
@@ -206,9 +210,20 @@ class Keys:
                     _, _, typ, code, value = EVENT.unpack_from(data, off)
                     if typ == EV_KEY:
                         self.key(fd, code, value, now)
-                    elif typ == EV_REL and now > self.ignore_moves:
+                        self.input(now)
+                    elif typ == EV_REL and now > self.ignore_moves:  # not the cursor's parking
                         self.moved, self.parked = now, False
+                        self.input(now)
             self.tick(now)
+
+    def input(self, now):
+        if POWER_IS_HOSTS and now - self.touched >= 10:
+            self.touched = now
+            try:
+                open(f"{DATA}/input", "a").close()
+                os.utime(f"{DATA}/input")
+            except OSError:
+                pass
 
 
 signal.signal(signal.SIGTERM, lambda *_: os._exit(0))

@@ -555,6 +555,8 @@ and this index, and `make check-fast` runs it.
 | [0508](0508-both-boards-run-a-release-from-a-git-checkout-that-update-sh-moves.md) | Both boards run a release from a git checkout that update.sh moves | accepted | 2026-11-28 |
 | [0509](0509-the-w3-starts-unos-with-the-unit-of-install-sh.md) | The W3 starts UNOS with the unit of install.sh | accepted | 2026-11-28 |
 | [0510](0510-the-hdmi-kiosk-runs-cog-on-drm-in-one-container-per-board-built-from-tv.md) | The HDMI kiosk runs Cog on DRM in one container per board, built from tv/ | accepted | 2026-12-03 |
+| [0512](0512-the-kiosks-video-menu-lists-the-lans-smb-shares-that-open-as-guest.md) | The kiosk's video menu lists the LAN's SMB shares that open as guest | accepted | 2026-12-03 |
+| [0513](0513-the-kiosk-also-runs-on-a-pc-with-intel-graphics-which-suspends-itself-while-nothing-plays.md) | The kiosk also runs on a PC with Intel graphics, from Dockerfile.x86, and the PC suspends itself while nothing plays | accepted | 2026-12-04 |
 
 ## Testing
 
