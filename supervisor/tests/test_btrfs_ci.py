@@ -7,7 +7,8 @@ Tested here, without root and without btrfs: the script refuses every other mach
 anything, and against fakes of losetup, the supervisor and the check it runs its steps in order, exits
 with the check's status and detaches what it attached, also after a failed check; serve makes exactly the
 job's loop devices disks, refuses a device that is no loop device or whose backing file is not the job's,
-replaces no other attribute of the supervisor and leaves the host paths at their defaults; the check reads
+replaces no other attribute of the supervisor but the move of Docker's data onto a first pool, which it
+leaves out (ADR-0515), and leaves the host paths at their defaults; the check reads
 btrfs's and findmnt's output. The flow itself runs on GitHub, and in a throwaway privileged container
 (docs/TESTING.md).
 """
@@ -15,6 +16,7 @@ btrfs's and findmnt's output. The flow itself runs on GitHub, and in a throwaway
 from __future__ import annotations
 
 import ast
+import asyncio
 import importlib.util
 import json
 import os
@@ -357,9 +359,30 @@ def test_serve_refuses_a_loop_device_whose_backing_file_is_not_in_the_jobs_folde
             btrfs_loop.check_backing(frozenset(names), state, sys_block)
 
 
-def test_serve_replaces_only_the_two_functions_of_the_disks_module():
+def test_leave_dockers_data_makes_create_pool_start_no_move():
+    """ADR-0515: the job's pool is the runner's first, whose Create Pool would move the runner's Docker onto
+    it (ADR-0487) and stop it while the check runs."""
+    started = []
+
+    async def after_pool_created(pool, username):
+        started.append(pool)
+        return "started"
+
+    docker_data = SimpleNamespace(after_pool_created=after_pool_created)
+
+    btrfs_loop.leave_dockers_data(docker_data)
+
+    assert asyncio.run(docker_data.after_pool_created("unoscheck1a2b3c", "admin")) is None
+    assert started == []
+    # A renamed function stops serve at its start: the move would run again otherwise.
+    with pytest.raises(AttributeError):
+        btrfs_loop.leave_dockers_data(SimpleNamespace(start_move=after_pool_created))
+
+
+def test_serve_replaces_only_the_two_functions_of_the_disks_module_and_the_move_of_dockers_data():
     """As the stand-in (ADR-0419): functions replaced, no constant patched, no setting that would turn a
-    check of a NAS off. Only _lsblk_tree and is_hidden_disk of src.storage.disks."""
+    check of a NAS off. Only _lsblk_tree and is_hidden_disk of src.storage.disks, and after_pool_created of
+    src.system.docker_data (ADR-0515)."""
     tree = ast.parse(MODULE.read_text(encoding="utf-8"))
     assigned = sorted(ast.unparse(target) for node in ast.walk(tree) if isinstance(node, (ast.Assign, ast.AugAssign,
                                                                                            ast.AnnAssign))
@@ -370,9 +393,11 @@ def test_serve_replaces_only_the_two_functions_of_the_disks_module():
 
     # The two functions, in configure(); besides them only the check's own objects: its API client's
     # token and a step's text.
-    assert sorted(set(assigned)) == ["api.token", "disks._lsblk_tree", "disks.is_hidden_disk", "s.text"]
+    assert sorted(set(assigned)) == ["api.token", "disks._lsblk_tree", "disks.is_hidden_disk",
+                                     "docker_data.after_pool_created", "s.text"]
     assert calls == []
     assert "configure(importlib.import_module(\"src.storage.disks\"), names)" in MODULE.read_text()
+    assert "leave_dockers_data(importlib.import_module(\"src.system.docker_data\"))" in MODULE.read_text()
 
 
 # What a supervisor started with serve's environment reads, in a process of its own: the supervisor
@@ -552,7 +577,10 @@ class FakeRunner:
             uuid = "0f8e6c52-3b1d-4a7e-9c2f-5d6e7f8a9b0c"
             self.pools[name] = {"name": name, "uuid": uuid, "mounted": True, "persistent": True,
                                 "mountpoint": mountpoint, "raid_level": "raid1", "health": "healthy",
-                                "devices": body["devices"]}
+                                "devices": body["devices"],
+                                "docker_move": "started" if self.broken == "Docker's data moved" else None}
+            if self.broken == "no docker_move":
+                del self.pools[name]["docker_move"]
             self.fstypes.update(dict.fromkeys(body["devices"], "btrfs"))
             self.mounts[mountpoint] = {"target": mountpoint, "source": body["devices"][0], "fstype": "btrfs",
                                        "uuid": uuid}
@@ -690,6 +718,8 @@ def test_the_check_passes_on_a_runner_that_shows_what_the_api_answered():
     ("a NAS's pool", 3),
     ("refused for another reason", 4),
     ("single data", 5),
+    ("Docker's data moved", 5),
+    ("no docker_move", 5),
     ("the snapshot writable", 8),
     ("the restore of the volume as it is", 9),
     ("a checksum error", 10),
