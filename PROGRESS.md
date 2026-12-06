@@ -882,6 +882,26 @@ Open owner actions:
 
 ## Log
 
+### 2026-12-06: The btrfs check passes again: its supervisor starts no move of the runner's Docker (ci.btrfs-loop-device-tests, ADR-0515)
+
+- The job **Storage on btrfs loop devices** had failed since 2026-11-23. It runs only for pull
+  requests that change storage, and its failures went unread: on the pip updates of pull requests
+  #126 (2026-11-28) and #133, and on a run by hand on main (run 47336386060, 2026-12-04), each time
+  with 10 steps passed and 4 failed.
+  The cause is ADR-0487: Create Pool of a host's first pool moves Docker's data onto it, and on the
+  runner the job's pool is the first. The move stopped the runner's Docker, so step 11's Delete of
+  the restored copy answered 503, and the clean-up's Forget answered 409 for a pool that holds the
+  move.
+- `btrfs_loop.py serve` now also replaces `docker_data.after_pool_created` with a function that
+  starts no move, as it replaces the two functions of `src.storage.disks`. It reads the function
+  first, so a rename stops it at its start. Step 5 expects the answer's `docker_move` to be null.
+  The three new tests of `test_btrfs_ci.py` failed first.
+- Run 47636624137 of the workflow on the branch (2026-12-06, 41 s): all 13 steps passed, step 11's
+  delete and step 12's Forget included, ending with `scenario btrfs: OK, 13 steps passed`.
+- Review in a fresh context: no defect. Fixed: the ADR's citation (ADR-0358, not ADR-0344, for
+  the copy's delete, also in `docs/TESTING.md`) and history (pull request #126 failed too), a seam
+  that did not fail fast on a rename, and a step 5 that passed without the field.
+
 ### 2026-12-04: The kiosk's search scans port 445, and the kitchen PC's kiosk comes into tv/ (device.kiosk-shares, device.kiosk-pc, ADR-0512, ADR-0513)
 
 - At the owner's word ("add the scan and merge", in translation), `k1-media.py` also tries every

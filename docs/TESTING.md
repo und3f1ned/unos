@@ -767,7 +767,8 @@ installs `btrfs-progs` and the supervisor's runtime packages on Python 3.11, the
 `RUNNER_TEMP`, the supervisor of the checkout on 127.0.0.1 as root on the runner with the first two
 as its disks (`scripts/ci/btrfs_loop.py serve`: its host commands go to the runner's kernel,
 `/mnt/pools` and `/etc/fstab` through the same nsenter as in its container; it offers those two
-alone), then `btrfs_loop.py check`. The check prints a PASS or FAIL line for each step with its
+alone, and its Create Pool starts no move of the runner's Docker onto the job's pool, the runner's
+first, ADR-0515), then `btrfs_loop.py check`. The check prints a PASS or FAIL line for each step with its
 seconds, as the scenario checks do (it reuses their `Check`): the two disks listed alone, a runner
 without pools (it stops before it changes anything on one with them), a loop device that is no disk
 of the job refused, a raid1 pool of the two, a volume, a read-only snapshot, a restore, a scrub, the
@@ -789,7 +790,7 @@ docker run --rm --privileged -v "$PWD:/repo:ro" -e GITHUB_ACTIONS=true \
 
 The two variables are set there by hand because the container is thrown away like a runner; never
 set them on a machine that you keep. The deletes and Forget ask Docker which running containers use
-the volume or the pool (ADR-0344): give the container a Docker API at `/var/run/docker.sock`, one
+the volume, the copy or the pool (ADR-0069, ADR-0358, ADR-0344): give the container a Docker API at `/var/run/docker.sock`, one
 that answers no containers and no volumes will do, or the first of those steps fails with 503.
 
 ### Scheduled Maintenance

@@ -19,7 +19,10 @@ HIDDEN_DISK_PREFIXES (supervisor/src/storage/disks.py, ADR-0035). serve replaces
 module, as the stand-in replaces functions and sets no constant (ADR-0419), so that the --disk devices
 are whole disks and the only ones the supervisor offers: _lsblk_tree, whose answer names them type
 disk, and is_hidden_disk, which hides every other device, the other loop devices and the runner's own
-disks. It refuses a --disk that is not /dev/loop<N> or whose backing file is not in DIR.
+disks. It refuses a --disk that is not /dev/loop<N> or whose backing file is not in DIR. It also
+replaces after_pool_created of supervisor/src/system/docker_data.py with one that starts no move (ADR-0515):
+the job's pool is the runner's first, and Create Pool of a host's first pool moves Docker's data onto it
+(ADR-0487), which would stop the runner's Docker while the check runs and keep the pool in its use.
 
 Both refuse to run but on a GitHub-hosted runner (GITHUB_ACTIONS=true, RUNNER_ENVIRONMENT=github-hosted),
 and serve only as root on Linux.
@@ -140,6 +143,18 @@ def configure(disks: Any, names: frozenset[str]) -> None:
     disks.is_hidden_disk = job_is_hidden_disk
 
 
+def leave_dockers_data(docker_data: Any) -> None:
+    """Make Create Pool of the supervisor's module DOCKER_DATA start no move of Docker's data (ADR-0515):
+    after_pool_created answers None, as when no move is due. It reads the function first, so that a rename
+    stops serve at its start instead of letting the move run."""
+    _ = docker_data.after_pool_created
+
+    async def job_after_pool_created(pool: str, username: str) -> None:
+        return None
+
+    docker_data.after_pool_created = job_after_pool_created
+
+
 def supervisor_environment(state: Path) -> dict[str, str]:
     """The settings that put the supervisor's own files in STATE. The host paths (pools, fstab, /mnt),
     the Docker socket and the host commands keep their defaults, those of a NAS."""
@@ -176,6 +191,7 @@ def serve(args: argparse.Namespace) -> int:
     sys.path.insert(0, str(SUPERVISOR))
     supervisor = importlib.import_module("src.main")
     configure(importlib.import_module("src.storage.disks"), names)
+    leave_dockers_data(importlib.import_module("src.system.docker_data"))
 
     import uvicorn
     from src.logging_setup import logging_config
@@ -453,6 +469,9 @@ def storage_check(c: scenario.Check, disks: list[str], other: str, password: str
         c.expect((pool.get("mounted"), pool.get("persistent"), pool.get("mountpoint"), pool.get("raid_level"),
                   pool.get("health"), sorted(pool.get("devices") or []))
                  == (True, True, mountpoint, "raid1", "healthy", sorted(disks)), f"the answer is {pool}")
+        # No move of the runner's Docker onto the job's pool, which serve leaves out (ADR-0515).
+        c.expect("docker_move" in pool and pool["docker_move"] is None,
+                 f"the answer says the move of Docker's data {pool.get('docker_move', '(no docker_move)')}")
         shown = c.device.filesystem(mountpoint)
         c.expect({**shown, "devices": sorted(shown["devices"])} == {"label": name, "uuid": pool["uuid"],
                                                                      "devices": sorted(disks)},
