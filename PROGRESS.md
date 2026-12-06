@@ -896,6 +896,8 @@ Open owner actions:
   starts no move, as it replaces the two functions of `src.storage.disks`. It reads the function
   first, so a rename stops it at its start. Step 5 expects the answer's `docker_move` to be null.
   The three new tests of `test_btrfs_ci.py` failed first.
+- Run 47636624137 of the workflow on the branch (2026-12-06, 41 s): all 13 steps passed, step 11's
+  delete and step 12's Forget included, ending with `scenario btrfs: OK, 13 steps passed`.
 - Review in a fresh context: no defect. Fixed: the ADR's citation (ADR-0358, not ADR-0344, for
   the copy's delete, also in `docs/TESTING.md`) and history (pull request #126 failed too), a seam
   that did not fail fast on a rename, and a step 5 that passed without the field.
