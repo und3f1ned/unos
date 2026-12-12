@@ -882,6 +882,21 @@ Open owner actions:
 
 ## Log
 
+### 2026-12-12: Two tests no longer fail once a stored date is 30 days old (testing.date-bound-tests)
+
+- Since 2026-12-07 two tests of `test_api_times.py` failed on main and in the CI job Unit Tests of
+  every pull request, with a 403: "Two-factor authentication is required". They store a requirement
+  that starts on 2026-11-07 with a grace period of 3650 days, and the code holds it within 30
+  (ADR-0386), so it ended by the real clock. The product is right; the tests now judge the
+  requirement at the day after its stored start (`requirement._now`).
+- Both pass with the process's clock 400 days and 10 years ahead. The whole suite with the clock 400
+  days ahead shows no other test that a date of its own fails: its 4 other failures come from the
+  method, since the files' times and Node.js kept the real clock.
+- `make check` passes. A review in a fresh context (ADR-0017) found nothing to fix.
+- Seen on the way, not changed: `test_lifespan_reconciles_pools` of `test_pool_persistence.py`
+  sometimes hangs in the app's shutdown until the 15 minutes of ADR-0492 end it, on main's code
+  too: 1 of 12 runs of the file beside another run.
+
 ### 2026-12-06: The btrfs check passes again: its supervisor starts no move of the runner's Docker (ci.btrfs-loop-device-tests, ADR-0515)
 
 - The job **Storage on btrfs loop devices** had failed since 2026-11-23. It runs only for pull
