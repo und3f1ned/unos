@@ -601,6 +601,8 @@ manager, encrypted backup uploads, health checks, CI checks).
   a balance or a disk's removal that runs shows a pulsing dot in place of a spinner.
 
 ### Security
+- The web UI's image takes Alpine's security fixes at its build, over the packages of its Caddy base:
+  busybox and OpenSSL were the ones behind (ADR-0517).
 - The checks take their tools from pins: the workflows name every GitHub Action by the commit of its
   release, with the version in a comment that Dependabot updates; `make audit` and the CI audits
   run `scripts/audit-python.sh`, which resolves the supervisor's dependencies with pip, setuptools

@@ -30,6 +30,9 @@ RUN npm run build
 
 FROM caddy:2-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
 
+# Alpine's fixes published since the base's digest was built (ADR-0517).
+RUN apk upgrade --no-cache
+
 COPY --from=builder /app/build /srv
 COPY Caddyfile /etc/caddy/Caddyfile
 # Both TLS sites of the Caddyfile, Caddy's local CA and the served certificate (ADR-0404), adapt:

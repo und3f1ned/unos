@@ -5117,6 +5117,14 @@ class TestBaseImages:
             runs = [instruction for instruction in first if instruction.startswith("RUN ")]
             assert runs[0].startswith("RUN apt-get update && apt-get upgrade -y && apt-get install -y "), arch
 
+    def test_the_webui_image_takes_alpines_updates_over_its_bases_packages(self):
+        # Caddy's base holds Alpine's packages of its build day: the weekly scan of 2026-12-07 found
+        # fixable openssl and busybox vulnerabilities in it that only an upgrade takes away (ADR-0517).
+        last = _stages((REPO_ROOT / "webui" / "Dockerfile").read_text())[-1]
+
+        assert last["image"].startswith("caddy:2-alpine@sha256:")
+        assert last["run"][0] == "RUN apk upgrade --no-cache"
+
 
 # The architectures of BuildKit's TARGETARCH that UNOS builds or pulls images for: those of a release
 # and 32-bit ARM's (linux/arm/v7), whose supervisor is built on the host (deploy.armv7-supervisor-build).
