@@ -882,6 +882,21 @@ Open owner actions:
 
 ## Log
 
+### 2026-12-12: The test of two events sockets no longer hangs on its database's first connection (testing.ws-first-connect-hang)
+
+- `test_two_sockets_get_one_sample_taken_off_the_event_loop` of `test_ws_auth.py` hung in all three
+  Unit Tests runs of pull request #134 until the 15 minutes of ADR-0492 ended it. Its two sockets
+  run in two event loops and share one engine, which SQLAlchemy sets up on its first connection
+  under an asyncio lock: released in one loop, it does not wake a waiter in the other. It hung when
+  the second socket took the lock first.
+- The fixture `ws_db` now makes that connection before a test opens a socket. With the order that
+  hung forced by a plugin outside the repository, the test hung in 3 of 3 runs before and passed in
+  3 of 3 after. The product makes its first connection in `init_db`, before the first request.
+- Not explained: why #134 hung each time and the other pull requests did not. A race decides the
+  order, and #134 changes only the Python image of the Dockerfiles, which Unit Tests does not use.
+- Unit Tests stays red beside this fix until two tests of `test_api_times.py` are fixed, in a change
+  of their own: a date they store made them fail from 2026-12-07 on.
+
 ### 2026-12-06: The btrfs check passes again: its supervisor starts no move of the runner's Docker (ci.btrfs-loop-device-tests, ADR-0515)
 
 - The job **Storage on btrfs loop devices** had failed since 2026-11-23. It runs only for pull
