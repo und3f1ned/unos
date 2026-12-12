@@ -5945,6 +5945,25 @@
       "notes": "Built 2026-11-24 on origin/main 80fe1f51. Reproduced under load (five other builders, load average 60 to 150 on 10 cores): three loops of make test TESTS=tests/test_btrfs_ci.py beside a make check failed 29 of 33 runs, and that make check failed with two of the same tests after 19.5 minutes. Causes, all in the tests or the script, none in src: (1) test_btrfs_ci.py: the fake check with CHECK_STATUS 0 ended at once while the fake supervisor had not yet set its TERM trap or written its PID, and the script's teardown TERMed it: StopIteration (no python serve line), FileNotFoundError on log.serve, or status 143 instead of 137 with SERVE_HANGS (test_the_script_runs_the_supervisor_and_the_check..., test_a_supervisor_that_ignores_term...). The fake check now waits for the supervisor to be up, as btrfs_loop.py's wait_for_start waits for GET /health; run() removes log.serve between runs. (2) btrfs-loop.sh kept each PID one command after starting the process: a signal in between (seen by reading, then forced by holding the script there) left the check, or the supervisor, running and the test's communicate timed out; found by the fresh-context review for the supervisor. (3) test_ws_stats.py: the test counted a process as read in full before the read, and a busy process that ended between the listing and its read (events._top_processes skips it, correctly) made the counts differ (2 of 4 runs under load). (4) test_virtual_interfaces.py: virtual.py takes the revert deadline as int(time.time()) + 120 when a change starts and revert_in as the deadline less int(time.time()) when it ends, and a second that began in between gave 119 (1 of 4 runs under load). The make check that hung at 99% left no trace of its test: the guard (ADR-0492) names it next time. Each new or changed case was watched failing on the old code: the held cases on the old script (TimeoutExpired), the ended process with the old counting. Proof on afc0fed5, 2026-11-24, load average 100 to 160: 90 of 90 runs of make test TESTS=\"tests/test_btrfs_ci.py tests/test_ws_stats.py tests/test_virtual_interfaces.py\" green in three parallel loops (179 tests each), beside a make check (50 minutes instead of 2) in which the three files passed too. That make check failed on three other tests that hold a fixed margin of wall-clock time, each green when run alone: test_containers.py TestRequestsAnsweredWhileDockerBlocks (GET /health not answered within its socket timeout while a pull blocked), test_command_timeouts.py test_a_command_that_does_not_return_is_answered_and_frees_its_thread (2.59 s, not under 1 + 1.5 s) and test_notifications.py test_slow_mail_server_does_not_block_the_event_loop (5 ticks, not more than 5): not in this entry's scope, candidates for an entry of their own."
     },
     {
+      "id": "testing.ws-first-connect-hang",
+      "category": "testing",
+      "description": "test_ws_auth.py cannot hang on the first connection of its throwaway database: the fixture makes it, before a test opens two sockets at once",
+      "steps": [
+        "Reproduce: test_two_sockets_get_one_sample_taken_off_the_event_loop waits without end for a message of its first socket when the second socket's thread makes the engine's first connection, as in the three Unit Tests runs of pull request #134",
+        "The fixture ws_db makes the engine's first connection in an event loop of its own, and no later connection makes it again",
+        "With the order that hung forced, the test passes"
+      ],
+      "passes": true,
+      "verified_by": [
+        "supervisor/tests/test_ws_auth.py"
+      ],
+      "adr": [
+        "ADR-0421",
+        "ADR-0492"
+      ],
+      "notes": "Fixed on 2026-12-12, in the test's fixture only. Each websocket_connect of a TestClient that is not entered runs its socket in a thread with an event loop of its own, and both sockets of the test share one async engine. SQLAlchemy sets an engine up on its first connection (the first run of the connect event, dialect.initialize included) under an asyncio.Lock (_exec_once_mutex, AsyncAdaptedLock); its release sets the waiter's future without waking the other loop. When the first socket holds the lock, the test's next receive on the second wakes that loop; when the second holds it, the test already waits for the first, and nothing wakes it until the 15 minutes of ADR-0492. Shown with a plugin kept out of the repository that slows the first connection and lets the second socket take the lock first: 3 of 3 runs hung with the stack of the CI runs, and 3 of 3 pass with the fix; slowed without the changed order it passed before the fix too. The product is not affected: init_db makes the app's first connection in the lifespan, before the first request. Not explained: why the three runs of #134, which changes only the Dockerfiles' Python image, hung and the runs of the other pull requests did not; a race decides it. The local runs had SQLAlchemy 2.1.8, requirements.txt names 2.1.9."
+    },
+    {
       "id": "testing.timing-tests-under-load",
       "category": "testing",
       "description": "test_command_timeouts.py, test_notifications.py and test_containers.py pass under the load of parallel runs: they prove what went on while something was held by finding it still held, and count the waits that ran out, instead of timing answers against margins of a second",
@@ -5970,6 +5989,25 @@
         "ADR-0492"
       ],
       "notes": "Built 2026-11-24 on main 7f069d07. Reproduced: three copies of the three files at once, 8 workers each, beside 60 busy loops (load average 130 to 210): each of the first 6 runs failed on 1 to 4 wall-clock margins (POST /health/raid/data/reset-stats answered in 3.1 to 3.7 s against TIMEOUT + 1.5, GET /health in 1.0 to 1.6 s against 1 while a write or the mail server was held); 40 busy loops alone (load 30) did not. Cause in the tests only, none in src: answers judged by how fast they came. Each changed check was shown to fail on its fault made into src by hand and reverted: run_in_container's turned-away run waiting its own timeout (13 failures of test_command_timeouts.py), a second wait for the killed process (15), _deliver_email, save_logs and _change_configs on the event loop (5 of test_notifications.py), the RAID alert's save_logs on the loop (1). Proof: 27 runs of the three copies under load average 120 to 246, all 316 tests green each time, 9 of them after the review's changes. Review in a fresh context: nothing blocking; the guards left at 5 to 10 s, HANG_LIMIT below GUARD, the answering-run test's 10 s timeout and the host-name margin were raised, and ADR-0497 names test_containers.py and every hold. Left: test_storage.py and test_scheduler_validation.py still count event-loop ticks in a fixed time. Found at batch 24's make check (2026-11-24, beside a builder's make check): test_ws_auth.py's test_expired_jwt_is_disconnected_from_events failed with 'socket still open after 5.0 s' while it takes 4.2 to 4.7 s alone; _read_until_closed's 5 s was a guard taken for a bound, now 30 s (ADR-0497): the proof stays the close code 4401."
+    },
+    {
+      "id": "testing.date-bound-tests",
+      "category": "testing",
+      "description": "test_api_times.py passes on any date: its stored two-factor requirement is judged at a fixed time, not at today's",
+      "steps": [
+        "Reproduce: since 2026-12-07, 30 days after the requirement's start that the tests store (2026-11-07), test_the_get_answers_of_an_administrator and test_old_rows_and_entries_are_answered_with_their_clock_time_in_utc get a 403, Two-factor authentication is required, on main and in the CI job Unit Tests of every pull request",
+        "Both pass today and with the process's clock 400 days and 10 years ahead, and still check the requirement's stored start as it is answered",
+        "No other backend test fails with the clock 400 days ahead because of a date it holds"
+      ],
+      "verified_by": [
+        "supervisor/tests/test_api_times.py"
+      ],
+      "passes": true,
+      "adr": [
+        "ADR-0386",
+        "ADR-0401"
+      ],
+      "notes": "Fixed on 2026-12-12. The tests stored a grace period of 3650 days, which src/auth/requirement.py holds within its longest choice, 30 (ADR-0386); they now store 30, and the fixture stored_before replaces requirement._now with the day after the stored start. The clock was moved with a library that interposes the wall clock of the test processes, not kept in the repository. With it 400 days ahead, the whole suite had 4 other failures, all made by the method: the files' times and Node.js kept the real clock (three tests of test_backup_files.py, one of test_webui_formats.py)."
     },
     {
       "id": "system.sd-standby-remove-interrupted",

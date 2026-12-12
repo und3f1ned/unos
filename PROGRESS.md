@@ -910,6 +910,36 @@ Open owner actions:
   sleep timer; and, in the docs, checks not made that were not named, and the fact that the third
   freeze came with the card's ASPM off.
 
+### 2026-12-12: The test of two events sockets no longer hangs on its database's first connection (testing.ws-first-connect-hang)
+
+- `test_two_sockets_get_one_sample_taken_off_the_event_loop` of `test_ws_auth.py` hung in all three
+  Unit Tests runs of pull request #134 until the 15 minutes of ADR-0492 ended it. Its two sockets
+  run in two event loops and share one engine, which SQLAlchemy sets up on its first connection
+  under an asyncio lock: released in one loop, it does not wake a waiter in the other. It hung when
+  the second socket took the lock first.
+- The fixture `ws_db` now makes that connection before a test opens a socket. With the order that
+  hung forced by a plugin outside the repository, the test hung in 3 of 3 runs before and passed in
+  3 of 3 after. The product makes its first connection in `init_db`, before the first request.
+- Not explained: why #134 hung each time and the other pull requests did not. A race decides the
+  order, and #134 changes only the Python image of the Dockerfiles, which Unit Tests does not use.
+- The two tests of `test_api_times.py` that kept Unit Tests red beside it are fixed in
+  `testing.date-bound-tests` (below).
+
+### 2026-12-12: Two tests no longer fail once a stored date is 30 days old (testing.date-bound-tests)
+
+- Since 2026-12-07 two tests of `test_api_times.py` failed on main and in the CI job Unit Tests of
+  every pull request, with a 403: "Two-factor authentication is required". They store a requirement
+  that starts on 2026-11-07 with a grace period of 3650 days, and the code holds it within 30
+  (ADR-0386), so it ended by the real clock. The product is right; the tests now judge the
+  requirement at the day after its stored start (`requirement._now`).
+- Both pass with the process's clock 400 days and 10 years ahead. The whole suite with the clock 400
+  days ahead shows no other test that a date of its own fails: its 4 other failures come from the
+  method, since the files' times and Node.js kept the real clock.
+- `make check` passes. A review in a fresh context (ADR-0017) found nothing to fix.
+- Seen on the way, not changed: `test_lifespan_reconciles_pools` of `test_pool_persistence.py`
+  sometimes hangs in the app's shutdown until the 15 minutes of ADR-0492 end it, on main's code
+  too: 1 of 12 runs of the file beside another run.
+
 ### 2026-12-06: The btrfs check passes again: its supervisor starts no move of the runner's Docker (ci.btrfs-loop-device-tests, ADR-0515)
 
 - The job **Storage on btrfs loop devices** had failed since 2026-11-23. It runs only for pull
