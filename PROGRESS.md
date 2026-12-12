@@ -6,6 +6,8 @@ significant step. Features and their state live in `feature-list.json`, decision
 
 ## Now
 
+- On 2026-12-12 (Log): v0.1.5 is released from `main` ec3294ec. Both boards were powered off on
+  2026-12-04 and still hold v0.1.4: `update.sh`, or System > Updates, brings them v0.1.5.
 - On 2026-12-12 (Log): the kitchen PC's freezes, `device.kiosk-pc-freezes` with ADR-0516: the
   suspects are off, and the board's watchdog is to reset a frozen PC. It is installed there; two weeks
   without a freeze, and a wake by the remote, are still to be seen.
@@ -884,6 +886,22 @@ Open owner actions:
     the BPI-F3 serves none and refuses the guest (ADR-0339).
 
 ## Log
+
+### 2026-12-12: v0.1.5 released (deploy.release-images)
+
+- Tagged on ec3294ec after its CI passed, Build Check included: what came since v0.1.4 is the kiosk
+  in `tv/`, the SpacemiT K1's power cycle (ADR-0514), the day's dependency updates and Alpine's
+  fixes in the web UI's image (ADR-0517). `make check` and `make e2e-local` had passed on the
+  updated dependencies (2c4c49cb).
+- `release.yml` (run 49019334369) took 69 minutes, 57 of them the riscv64 wheels, whose key had
+  changed (cryptography 51.0.1 and bcrypt 5.1.0 among them). It published the GitHub release,
+  Latest, with `unos-supervisor` and `unos-webui` 0.1.5 for linux/amd64, linux/arm64 and
+  linux/riscv64 on GHCR; both manifests read without credentials.
+- On the arm64 Lima VM `unos-host`, `deploy/update.sh` pulled the images and went from v0.1.4 to
+  v0.1.5 in 54 seconds. After a restart of the VM the `unos` unit started v0.1.5 with no pull and no build,
+  and the web UI answered over HTTPS.
+- Not checked: v0.1.5 on either board, both powered off, so its riscv64 images have not run on a
+  K1; and on amd64.
 
 ### 2026-12-12: The web UI's image takes Alpine's fixes at its build (ci.container-image-scanning, ADR-0517)
 
