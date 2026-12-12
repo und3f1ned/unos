@@ -333,6 +333,24 @@ def _issued(authority, authority_key, *, days: int = 30) -> tuple[bytes, bytes]:
                                   serialization.NoEncryption()))
 
 
+def test_a_certificate_with_an_empty_list_of_names_names_no_host():
+    """RFC 5280 asks for at least one name; cryptography 51 raises ValueError for a list without one."""
+    private = ec.generate_private_key(ec.SECP256R1())
+    subject = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "127.0.0.1")])
+    now = dt.datetime.now(dt.UTC)
+    empty = x509.UnrecognizedExtension(x509.SubjectAlternativeName.oid, b"\x30\x00")
+    certificate = (
+        x509.CertificateBuilder().subject_name(subject).issuer_name(subject).public_key(private.public_key())
+        .serial_number(x509.random_serial_number()).not_valid_before(now - dt.timedelta(days=1))
+        .not_valid_after(now + dt.timedelta(days=30)).add_extension(empty, critical=False)
+        .sign(private, hashes.SHA256())
+    )
+
+    problem = offsite.certificate_problem(certificate.public_bytes(serialization.Encoding.DER), "https://127.0.0.1:8000")
+
+    assert problem is not None and "does not name 127.0.0.1" in problem
+
+
 async def test_a_ca_of_ones_own_is_the_only_root_of_the_probe(env, monkeypatch):
     monkeypatch.setattr(offsite, "probe_store", REAL_PROBE_STORE, raising=False)
     authority, authority_key = _authority()
