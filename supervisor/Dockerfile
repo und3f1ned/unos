@@ -9,7 +9,7 @@
 # arm-wheels compiles. On amd64, arm64 and riscv64 the image is made by the same instructions in the
 # same order as before the stages, so that a device keeps its cached layers; no build tool of
 # arm-wheels reaches an image.
-FROM python:3.11-slim@sha256:07d4824036af339fa1b6ef769cc99d9c10a141769538b52b3b597c84f7a7b535 AS system
+FROM python:3.11-slim@sha256:7032841967d07aa3353905945dc186901c89b6b319c61425f4439f677a4a8a34 AS system
 
 WORKDIR /app
 
@@ -55,7 +55,7 @@ FROM packages AS packages-riscv64
 # setuptools of the pip layer included: cffi with libffi's headers, greenlet with a C++ compiler,
 # uvloop's libuv with make; the base has Python's headers. No image starts from it, so its compilers
 # stay out of every image.
-FROM python:3.11-slim@sha256:07d4824036af339fa1b6ef769cc99d9c10a141769538b52b3b597c84f7a7b535 AS arm-wheels
+FROM python:3.11-slim@sha256:7032841967d07aa3353905945dc186901c89b6b319c61425f4439f677a4a8a34 AS arm-wheels
 RUN apt-get update && apt-get install -y --no-install-recommends gcc g++ libffi-dev make \
     && rm -rf /var/lib/apt/lists/*
 COPY requirements.txt .
