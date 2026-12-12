@@ -55,9 +55,16 @@ health_router = importlib.import_module("src.health.router")
 _FAST_HASH = bcrypt.hashpw(b"irrelevant", bcrypt.gensalt(rounds=4)).decode()
 
 
+async def _connect_once(engine):
+    async with engine.connect():
+        pass
+
+
 @pytest.fixture
 def ws_db(tmp_path):
-    """A throwaway database behind the WebSocket handshake's user lookup."""
+    """A throwaway database behind the WebSocket handshake's user lookup. Its engine's first
+    connection is made here, as init_db makes the app's before the first request
+    (TestTheThrowawayDatabase says why)."""
     path = tmp_path / "ws.db"
     sync_engine = create_engine(f"sqlite:///{path}")
     Base.metadata.create_all(sync_engine)
@@ -69,6 +76,7 @@ def ws_db(tmp_path):
         session.commit()
 
     async_engine = create_async_engine(f"sqlite+aiosqlite:///{path}", poolclass=NullPool)
+    asyncio.run(_connect_once(async_engine))
     maker = async_sessionmaker(async_engine, expire_on_commit=False)
     with patch.object(events, "async_session", maker):
         yield SimpleNamespace(engine=sync_engine, async_engine=async_engine)
@@ -99,6 +107,23 @@ def _expect_close(ws, code):
         ws.receive_json()
     assert exc_info.value.code == code
     return exc_info.value
+
+
+class TestTheThrowawayDatabase:
+    """testing.ws-first-connect-hang: each socket of the test client has an event loop and a thread of
+    its own. SQLAlchemy sets an engine up on its first connection under an asyncio lock, whose release
+    does not wake a waiter in another loop: a test that read from its first socket while the second
+    had held the lock waited without end."""
+
+    def test_no_socket_makes_the_engines_first_connection(self, ws_db, monkeypatch):
+        set_up = []
+        fresh = create_async_engine("sqlite+aiosqlite://", poolclass=NullPool)
+        for name, engine in (("fresh", fresh), ("ws_db", ws_db.async_engine)):
+            monkeypatch.setattr(engine.dialect, "initialize", lambda connection, name=name: set_up.append(name))
+            asyncio.run(_connect_once(engine))
+
+        # The fresh engine shows that a first connection is seen here.
+        assert set_up == ["fresh"]
 
 
 class TestEventsSocket:
