@@ -64,7 +64,16 @@ This folder is the build context of the three images, flat, as the hosts' build 
     `pc/52k1-tv-unattended-upgrades /etc/apt/apt.conf.d/52k1-tv-unattended-upgrades`: Ubuntu's
     updates every day, a reboot at 04:00 when one needs it;
   - `pc/k1-tv-grub.cfg /etc/default/grub.d/90-k1-tv.cfg`, then `update-grub`: no console on the
-    TV from the boot on.
+    TV from the boot on, and, against the kitchen PC's freezes (ADR-0516), no CPU idle state
+    below C1 and no PCIe ASPM;
+  - `pc/k1-tv-rtw88.conf /etc/modprobe.d/k1-tv-rtw88.conf`: its Wi-Fi card without ASPM and deep
+    power saving (ADR-0516);
+  - `pc/k1-tv-watchdog /usr/lib/systemd/system-sleep/k1-tv-watchdog` (mode 0755) and
+    `pc/k1-tv-watchdog.service /etc/systemd/system/k1-tv-watchdog.service`, enabled: systemd pings
+    the board's watchdog (`it87_wdt`), off during a suspend, so a frozen PC resets itself
+    (ADR-0516);
+  - `pc/90-k1-tv-panic.conf /etc/sysctl.d/90-k1-tv-panic.conf`: a CPU's hard lockup panics, and a
+    panic restarts the PC after 10 s (ADR-0516).
 - `test-tools/`, never deployed: `k1key.py` presses keys on an input device, `keylog.py` logs
   what the input devices send, `drm-shot.py` saves the RK3588's primary plane as a PPM, and
   `Dockerfile.shot-x86` builds `k1/shot` from `drm-shot-egl.c`, which saves an i915 display's

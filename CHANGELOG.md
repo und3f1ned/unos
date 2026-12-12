@@ -2084,6 +2084,10 @@ manager, encrypted backup uploads, health checks, CI checks).
   installed once, under its id, and a request with `name` answers 422.
 
 ### Fixed
+- **The kitchen PC's freezes** (ADR-0516): the HDMI kiosk's PC froze whole until its plug was pulled.
+  The cause is not proven, so both suspects are off, the CPU's deep idle states and the Wi-Fi card's
+  power saving, and the board's hardware watchdog is to reset a PC that freezes. It now sleeps after 10
+  idle minutes instead of 30 (`tv/pc/`).
 - An update that was rolled back no longer says "...with v0.1.2.; rolled back to v0.1.1": the
   first error's period gives way to the rollback's clause, on the Updates tab, in its history and in
   update.sh's result.

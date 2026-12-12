@@ -1294,12 +1294,70 @@ def test_each_of_the_pcs_host_files_says_where_it_is_installed_as_tv_agents_md_d
     files = sorted((TV / "pc").iterdir())
 
     assert [f.name for f in files] == ["20auto-upgrades", "52k1-tv-unattended-upgrades", "72-k1-tv-pc-wakeup.rules",
-                                       "k1-tv-grub.cfg", "k1-tv-local.conf", "k1-tv-pc-power.conf", "k1-tv-reboot-wake"]
+                                       "90-k1-tv-panic.conf", "k1-tv-grub.cfg", "k1-tv-local.conf", "k1-tv-pc-power.conf",
+                                       "k1-tv-reboot-wake", "k1-tv-rtw88.conf", "k1-tv-watchdog", "k1-tv-watchdog.service"]
     for f in files:
         installed = re.findall(r"Installed as (/[\w./-]+?)[.,]?(?:\s|$)", f.read_text())
         assert len(installed) == 1, f.name
         assert f"pc/{f.name} {installed[0]}" in " ".join(agents.split()), f.name
-    assert os.access(TV / "pc" / "k1-tv-reboot-wake", os.X_OK)  # systemd runs the files of system-sleep
+    for hook in ("k1-tv-reboot-wake", "k1-tv-watchdog"):  # systemd runs the files of system-sleep
+        assert os.access(TV / "pc" / hook, os.X_OK), hook
+
+
+def test_the_pc_keeps_out_of_the_power_states_that_may_freeze_it():
+    # ADR-0516: no CPU idle state below C1, no ASPM, no deep power saving of the Wi-Fi card
+    cmdline = re.findall(r'^GRUB_CMDLINE_LINUX_DEFAULT="(.*)"$', (TV / "pc" / "k1-tv-grub.cfg").read_text(), re.M)
+    options = re.findall(r"^options (.+)$", (TV / "pc" / "k1-tv-rtw88.conf").read_text(), re.M)
+
+    assert len(cmdline) == 1
+    assert {"fbcon=map:9", "intel_idle.max_cstate=1", "processor.max_cstate=1", "pcie_aspm.policy=performance"} <= set(
+        cmdline[0].split())
+    assert options == ["rtw88_pci disable_aspm=y", "rtw88_core disable_lps_deep=y"]
+
+
+SET_WATCHDOG = ("busctl set-property org.freedesktop.systemd1 /org/freedesktop/systemd1"
+                " org.freedesktop.systemd1.Manager RuntimeWatchdogUSec t ")
+
+
+@pytest.mark.parametrize("argument, identity, modprobe, ok, did", [
+    # the boot: the module, then systemd's pings, of which the watchdog wants one a minute
+    ("start", "IT87 WDT", 0, True, ["modprobe it87_wdt", SET_WATCHDOG + "60000000"]),
+    # no such watchdog on this PC, or the chipset's, which never counts, came first: the service fails
+    ("start", None, 1, False, ["modprobe it87_wdt"]),
+    ("start", "iTCO_wdt", 0, False, ["modprobe it87_wdt"]),
+    # the Super I/O may count on while the PC sleeps: off before a suspend, on again after the wake
+    ("pre", "IT87 WDT", 0, True, [SET_WATCHDOG + "0"]),
+    ("post", "IT87 WDT", 0, True, [SET_WATCHDOG + "60000000"]),
+    ("post", None, 0, True, []),
+])
+def test_the_pcs_watchdog_is_on_from_the_boot_and_off_during_a_suspend(tmp_path, argument, identity, modprobe, ok, did):
+    device, calls = tmp_path / "identity", tmp_path / "calls"
+    if identity:
+        device.write_text(identity + "\n")
+    calls.touch()
+    hook = (TV / "pc" / "k1-tv-watchdog").read_text()
+    assert "/sys/class/watchdog/watchdog0/identity" in hook
+    script = (f'modprobe() {{ echo "modprobe $*" >> "{calls}"; return {modprobe}; }}\n'
+              f'busctl() {{ echo "busctl $*" >> "{calls}"; }}\n'
+              + hook.replace("/sys/class/watchdog/watchdog0/identity", str(device)))
+
+    done = subprocess.run(["sh", "-c", script, "k1-tv-watchdog", argument, "suspend"], capture_output=True, text=True, timeout=60)
+
+    assert calls.read_text().splitlines() == did
+    assert (done.returncode == 0) == ok, done.stderr
+
+
+def test_the_pcs_watchdog_starts_at_the_boot_and_a_panic_restarts_the_pc():
+    unit = (TV / "pc" / "k1-tv-watchdog.service").read_text().splitlines()
+    sysctl = (TV / "pc" / "90-k1-tv-panic.conf").read_text().splitlines()
+
+    assert "ExecStart=/usr/lib/systemd/system-sleep/k1-tv-watchdog start" in unit
+    assert "RemainAfterExit=yes" in unit and "WantedBy=multi-user.target" in unit
+    assert [line for line in sysctl if not line.startswith("#")] == ["kernel.hardlockup_panic = 1", "kernel.panic = 10"]
+
+
+def test_the_pc_sleeps_after_ten_idle_minutes():
+    assert "K1_TV_SLEEP_AFTER=15 K1_TV_IDLE_SLEEP=600" in (TV / "pc" / "k1-tv-local.conf").read_text()
 
 
 def test_the_pcs_remote_keeps_its_power_key_for_logind_which_suspends_the_pc():
