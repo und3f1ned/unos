@@ -6,6 +6,9 @@ significant step. Features and their state live in `feature-list.json`, decision
 
 ## Now
 
+- On 2026-12-12 (Log): the kitchen PC's freezes, `device.kiosk-pc-freezes` with ADR-0516: the
+  suspects are off, and the board's watchdog is to reset a frozen PC. It is installed there; two weeks
+  without a freeze, and a wake by the remote, are still to be seen.
 - On 2026-12-04 (Log): the kiosk's video menu lists the LAN's SMB shares that open as guest,
   `device.kiosk-shares` with ADR-0512, found by unicast mDNS and by a scan of port 445, and the
   kitchen PC's kiosk came into `tv/`, `device.kiosk-pc` with ADR-0513, through the branch
@@ -881,6 +884,31 @@ Open owner actions:
     the BPI-F3 serves none and refuses the guest (ADR-0339).
 
 ## Log
+
+### 2026-12-12: The kitchen PC's freezes: the suspects off, and a watchdog that resets it (device.kiosk-pc-freezes, ADR-0516)
+
+- The owner reported that the kiosk's PC had frozen several times in YouTube, with no key working,
+  until its plug was pulled. Its journal ended without a panic or a lockup report on 2026-12-11 at
+  01:56 and on 2026-12-12 at 12:35 and 19:33 (Moscow time), the last while it was being examined,
+  with the menu idle and the Wi-Fi card's ASPM just switched off by hand. Memory, CPU load
+  and the graphics driver showed nothing. The cause is not proven: the last freeze's steps, repeated
+  for 5.5 minutes with the deep idle states on, did not freeze it.
+- Installed on the PC, then brought into `tv/pc/` at the owner's word: the CPU idles in C1 only, the
+  card's ASPM and deep power saving are off, the Super I/O's watchdog (`it87_wdt`) is pinged by
+  systemd and off during a suspend, a hard lockup panics, and the sleep timer is 10 minutes instead
+  of 30, as the owner wants the PC to sleep and use as little energy as it can.
+- The first watchdog tried, the chipset's `iTCO_wdt`, was active in the third freeze and did not
+  reset the PC. Left without pings its time left stayed at 9 s for 90 s, so it never counts on this
+  board. The Super I/O's reset the PC when left without pings.
+- Checked on the PC: ADR-0516, Consequences, with the energy that C1 costs. Its SSH, firewall and
+  sudo settings are as they were.
+- `supervisor/tests/test_tv_kiosk.py`: nine new cases, and the list of the PC's files; those
+  written before the review failed before the files were there.
+- A review in a fresh context (ADR-0017) found, and this change fixes: the service armed whatever
+  watchdog came first, the chipset's dead one included (it now fails then, a test failed first; the
+  PC's copy lacks this); tests that passed on a wrong D-Bus path, a unit that never starts and any
+  sleep timer; and, in the docs, checks not made that were not named, and the fact that the third
+  freeze came with the card's ASPM off.
 
 ### 2026-12-12: The test of two events sockets no longer hangs on its database's first connection (testing.ws-first-connect-hang)
 

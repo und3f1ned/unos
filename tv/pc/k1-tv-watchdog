@@ -1,0 +1,17 @@
+#!/bin/sh
+# k1-tv on a PC: the board's watchdog (the Super I/O's, IT8613: it87_wdt), which systemd pings: a PC
+# that freezes whole resets itself within a minute, instead of waiting for someone to pull the plug.
+# Not the chipset's (iTCO_wdt): on the Beelink Mini S its timer never counts. The Super I/O may count
+# on while the PC sleeps, so that it is off from before a suspend until after the wake (ADR-0516).
+# Installed as /usr/lib/systemd/system-sleep/k1-tv-watchdog, which k1-tv-watchdog.service runs too.
+set_wd() {
+  busctl set-property org.freedesktop.systemd1 /org/freedesktop/systemd1 org.freedesktop.systemd1.Manager \
+    RuntimeWatchdogUSec t "$1"
+}
+# systemd pings watchdog0, whose ever it is
+ours() { grep -qs IT87 /sys/class/watchdog/watchdog0/identity; }
+case $1 in
+  start) modprobe it87_wdt && ours && set_wd 60000000 ;;
+  pre) set_wd 0 ;;
+  post) ! ours || set_wd 60000000 ;;
+esac

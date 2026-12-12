@@ -1,0 +1,12 @@
+# k1-tv on a PC: see /usr/lib/systemd/system-sleep/k1-tv-watchdog.
+# Installed as /etc/systemd/system/k1-tv-watchdog.service.
+[Unit]
+Description=Hardware watchdog: a frozen PC resets itself
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/lib/systemd/system-sleep/k1-tv-watchdog start
+
+[Install]
+WantedBy=multi-user.target

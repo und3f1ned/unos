@@ -6134,7 +6134,30 @@
         "ADR-0018",
         "ADR-0211"
       ],
-      "notes": "Set up on 2026-12-03 on the kitchen's mini PC, outside UNOS; its files came into tv/ on 2026-12-04 at the owner's word, with the network shares (device.kiosk-shares). Checked there on 2026-12-03: a boot to multi-user with no failed unit and no console on the TV, VA-API decoding, YouTube 1080p60 VP9 with no dropped frame, sound on the USB adapter, a suspend by the timer (set to 90 s) with a wake by the RTC, a wake by the remote's OK, and a dry run of unattended-upgrades; the network shares played there too (device.kiosk-shares). Changed when the files came in: the drop-in names /srv/k1-tv/videos instead of the kitchen PC's user's Videos folder, and 20auto-upgrades says where it is installed; tests were written after the code (the recipes, the PC branch as text, the sleep timer on a fake clock, the host files, the HDR answers). A review in a fresh context changed, after the PC's checks: a wake told by the clock's jump of more than 10 s, the RTC's alarm cleared at each suspend, and the cursor's framebuffer 64, 128 or 256 pixels square (ADR-0513). passes stays false: not checked yet are YouTube's sign-in, a real 04:00 wake, the 30-minute timer in use, a wake by the remote's Power (logind may suspend again), and those changes, and the files of tv/ have had no reboot check on the PC (ADR-0018)."
+      "notes": "Set up on 2026-12-03 on the kitchen's mini PC, outside UNOS; its files came into tv/ on 2026-12-04 at the owner's word, with the network shares (device.kiosk-shares). Checked there on 2026-12-03: a boot to multi-user with no failed unit and no console on the TV, VA-API decoding, YouTube 1080p60 VP9 with no dropped frame, sound on the USB adapter, a suspend by the timer (set to 90 s) with a wake by the RTC, a wake by the remote's OK, and a dry run of unattended-upgrades; the network shares played there too (device.kiosk-shares). Changed when the files came in: the drop-in names /srv/k1-tv/videos instead of the kitchen PC's user's Videos folder, and 20auto-upgrades says where it is installed; tests were written after the code (the recipes, the PC branch as text, the sleep timer on a fake clock, the host files, the HDR answers). A review in a fresh context changed, after the PC's checks: a wake told by the clock's jump of more than 10 s, the RTC's alarm cleared at each suspend, and the cursor's framebuffer 64, 128 or 256 pixels square (ADR-0513). passes stays false: not checked yet are YouTube's sign-in, a real 04:00 wake, the idle timer in use (10 minutes since ADR-0516), a wake by the remote's Power (logind may suspend again), and those changes, and the files of tv/ have had no reboot check on the PC (ADR-0018)."
+    },
+    {
+      "id": "device.kiosk-pc-freezes",
+      "category": "device",
+      "description": "The kitchen's PC of the HDMI kiosk no longer freezes until its plug is pulled: the CPU's deep idle states and the Wi-Fi card's power saving, which may freeze it, are off, and a hardware watchdog resets a PC that freezes whole",
+      "steps": [
+        "After a boot the CPU has no idle state below C1, ASPM is off at both ends of the Wi-Fi card's link, and the card's driver has its ASPM and deep power saving off",
+        "systemd pings the watchdog of the board's Super I/O (it87_wdt, 60 s) from the boot on; left without pings, it resets the PC",
+        "The watchdog is off during a suspend, so a sleep longer than its 60 s ends with a wake, not a reset, and it is on again after the wake",
+        "The PC suspends after 10 minutes with nothing played and no key, and the remote wakes it",
+        "The PC runs for two weeks of use, YouTube included, without a freeze and without a reset by the watchdog"
+      ],
+      "verified_by": [
+        "supervisor/tests/test_tv_kiosk.py"
+      ],
+      "passes": false,
+      "adr": [
+        "ADR-0516",
+        "ADR-0513",
+        "ADR-0018",
+        "ADR-0211"
+      ],
+      "notes": "Found and set up on the PC on 2026-12-12 at the owner's request (PROGRESS.md Log), before its files came into tv/pc/. Passed there that day, after a reboot: step 1; step 2, with a program that set the watchdog to 10 s and sent no ping; step 3, with a suspend of 150 s and a wake by the RTC; of step 4 the sleep only. Missing: a wake by the remote with these files, and step 5, from 2026-12-12 on. A reset by the watchdog shows as a journal that ends abruptly, followed by a boot that nobody asked for (journalctl --list-boots). This entry's files on the PC differ from tv/pc/ in comments and in the check of which watchdog it is, which the PC's k1-tv-watchdog lacks until the owner installs it. Not checked either: a reset by the watchdog after a wake."
     },
     {
       "id": "storage.nvme-power-cycle-on-k1",
