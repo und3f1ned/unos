@@ -514,6 +514,7 @@ and this index, and `make check-fast` runs it.
 | [0458](0458-releases-also-publish-riscv64-images-whose-supervisor-installs-wheels-built-once-per-requirements-and-kept-on-ghcr.md) | Releases also publish linux/riscv64 images, whose supervisor installs wheels built once per requirements.txt and kept on GHCR, and ARMv7 keeps building on the host | accepted | 2026-11-22 |
 | [0499](0499-the-supervisor-image-builds-for-linux-arm-v7-with-its-compilers-in-a-build-stage-and-an-armv7-host-keeps-building-it.md) | The supervisor's image builds for linux/arm/v7 with its compilers in a build stage, and an ARMv7 host keeps building it | accepted | 2026-11-24 |
 | [0507](0507-the-supervisor-image-upgrades-its-bases-debian-packages-before-its-installs.md) | The supervisor's image upgrades its base's Debian packages before its installs | accepted | 2026-11-28 |
+| [0517](0517-the-web-uis-image-upgrades-its-bases-alpine-packages.md) | The web UI's image upgrades its base's Alpine packages | accepted | 2026-12-12 |
 
 ## Device
 

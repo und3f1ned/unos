@@ -820,7 +820,7 @@ def certificate_problem(der: bytes, endpoint: str) -> str | None:
     host = (urlsplit(endpoint).hostname or "").lower()
     try:
         names = certificate.extensions.get_extension_for_class(x509.SubjectAlternativeName).value
-    except x509.ExtensionNotFound:
+    except (x509.ExtensionNotFound, ValueError):  # none, or extensions that cannot be read, such as an empty list
         names = None
     try:
         address = ipaddress.ip_address(host)

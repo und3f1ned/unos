@@ -885,6 +885,30 @@ Open owner actions:
 
 ## Log
 
+### 2026-12-12: The web UI's image takes Alpine's fixes at its build (ci.container-image-scanning, ADR-0517)
+
+- The weekly image scan failed on 2026-12-07 with 7 fixable high findings in busybox, ssl_client,
+  libcrypto3 and libssl3 of `caddy:2-alpine`; the supervisor's image was clean. `webui/Dockerfile`
+  now runs `apk upgrade --no-cache` first in its last stage, as the supervisor's image does with
+  Debian's packages (ADR-0507).
+- The scan of the branch (run 49013365443) found no Alpine package any more, but a new high finding
+  in Caddy itself: klauspost/compress 1.20.1 (CVE-2026-116591, a crash while decoding zstd, which
+  nothing in the Caddyfile does). No Caddy image with the fix is published: `.trivyignore.yaml` leaves
+  it out until 2027-01-12.
+- Two older entries there, for Caddy's golang.org/x/net and Go, expire on 2026-12-21: the scan fails
+  again then unless a newer digest of `caddy:2-alpine` has come.
+- The same run's catalog jobs failed on ghcr.io's rate limit (HTTP 429), and on two tags that their
+  publishers moved, traefik:v3.7 (now v3.7.22) and postgres:16.16-alpine (now on Alpine 3.25). The
+  pins still work; the new images were 2 to 4 days old, so they wait for the monthly pass.
+- The dependency updates of the same day came in one branch: Dependabot's #134, #136, #138, #139 and
+  #140 as they were, and filelock 4.3.0 in `.github/lint-requirements.txt` by hand, as #137 dropped
+  the pin of pip there. cryptography 51 raises ValueError for a certificate with an empty list of
+  names: pinning such a REST server's certificate for off-device copies answered 500, and answers
+  again that the certificate does not name the host.
+- Review in a fresh context (ADR-0017): the finding in Caddy and the ValueError came from it. Left,
+  with the reason: the new Python digest makes the next deploy of unreleased code to a board pull the
+  base and run apt-get and pip again; a release's images are pulled instead.
+
 ### 2026-12-12: The kitchen PC's freezes: the suspects off, and a watchdog that resets it (device.kiosk-pc-freezes, ADR-0516)
 
 - The owner reported that the kiosk's PC had frozen several times in YouTube, with no key working,
