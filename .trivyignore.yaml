@@ -27,3 +27,12 @@ vulnerabilities:
       with Go 1.27.4 is published yet; the next digest of caddy:2-alpine, which Dependabot proposes,
       brings it.
     expired_at: 2026-12-21
+  - id: CVE-2026-116591
+    purls:
+      - pkg:golang/github.com/klauspost/compress@v1.20.1
+    statement: >-
+      A crafted zstd frame crashes a program that decodes it. Nothing in the Caddyfile decodes zstd:
+      Caddy would only compress with this module, under an encode directive, which the Caddyfile does
+      not have. Caddy 2.11.9 of the newest caddy:2-alpine is built with 1.20.1; the next digest of
+      caddy:2-alpine, which Dependabot proposes, brings 1.20.2.
+    expired_at: 2027-01-12
