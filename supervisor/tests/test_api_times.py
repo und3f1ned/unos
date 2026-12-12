@@ -34,6 +34,7 @@ import src
 from src import paths, times
 from src.audit import router as audit_router
 from src.audit.schemas import AuditAction
+from src.auth import requirement
 from src.health import problems as health_problems
 
 from . import test_authz
@@ -255,7 +256,7 @@ def _old_rows(engine, admin_id: int, alice_id: int) -> None:
             "INSERT INTO login_attempts (username, ip_address, user_agent, success, failure_reason, timestamp)"
             " VALUES ('admin', '192.0.2.1', 'x', 1, NULL, ?)", (OLD,))
         raw.execute(
-            "INSERT INTO two_factor_requirement (id, grace_days, enabled_at, enabled_by) VALUES (1, 3650, ?, 'admin')",
+            "INSERT INTO two_factor_requirement (id, grace_days, enabled_at, enabled_by) VALUES (1, 30, ?, 'admin')",
             (OLD,))
         raw.execute(
             "INSERT INTO smb_accounts (user_id, linux_name, uid, enabled, password_state, password_set_at, created_at)"
@@ -333,6 +334,9 @@ def stored_before(authz_db, tmp_path, monkeypatch):
             monkeypatch.setattr(module, name, new if isinstance(original, PurePath) else str(new))
     _old_rows(authz_db.engine, authz_db.admin_id, authz_db.alice_id)
     _old_files(data)
+    # The two-factor requirement is judged a day after its stored start, whatever today's date is: once
+    # its grace period is over, the accounts, which have no two-factor authentication, get a 403.
+    monkeypatch.setattr(requirement, "_now", lambda: OLD_UTC.replace(tzinfo=None) + timedelta(days=1))
     # A problem that a check found (kept in RAM, ADR-0332).
     monkeypatch.setattr(health_problems, "_by_source", {"pools": {"pool_unmounted:tank": health_problems.Problem(
         key="pool_unmounted:tank", severity="error", kind="pool_unmounted", subject="tank",

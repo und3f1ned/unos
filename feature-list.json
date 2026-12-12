@@ -5991,6 +5991,25 @@
       "notes": "Built 2026-11-24 on main 7f069d07. Reproduced: three copies of the three files at once, 8 workers each, beside 60 busy loops (load average 130 to 210): each of the first 6 runs failed on 1 to 4 wall-clock margins (POST /health/raid/data/reset-stats answered in 3.1 to 3.7 s against TIMEOUT + 1.5, GET /health in 1.0 to 1.6 s against 1 while a write or the mail server was held); 40 busy loops alone (load 30) did not. Cause in the tests only, none in src: answers judged by how fast they came. Each changed check was shown to fail on its fault made into src by hand and reverted: run_in_container's turned-away run waiting its own timeout (13 failures of test_command_timeouts.py), a second wait for the killed process (15), _deliver_email, save_logs and _change_configs on the event loop (5 of test_notifications.py), the RAID alert's save_logs on the loop (1). Proof: 27 runs of the three copies under load average 120 to 246, all 316 tests green each time, 9 of them after the review's changes. Review in a fresh context: nothing blocking; the guards left at 5 to 10 s, HANG_LIMIT below GUARD, the answering-run test's 10 s timeout and the host-name margin were raised, and ADR-0497 names test_containers.py and every hold. Left: test_storage.py and test_scheduler_validation.py still count event-loop ticks in a fixed time. Found at batch 24's make check (2026-11-24, beside a builder's make check): test_ws_auth.py's test_expired_jwt_is_disconnected_from_events failed with 'socket still open after 5.0 s' while it takes 4.2 to 4.7 s alone; _read_until_closed's 5 s was a guard taken for a bound, now 30 s (ADR-0497): the proof stays the close code 4401."
     },
     {
+      "id": "testing.date-bound-tests",
+      "category": "testing",
+      "description": "test_api_times.py passes on any date: its stored two-factor requirement is judged at a fixed time, not at today's",
+      "steps": [
+        "Reproduce: since 2026-12-07, 30 days after the requirement's start that the tests store (2026-11-07), test_the_get_answers_of_an_administrator and test_old_rows_and_entries_are_answered_with_their_clock_time_in_utc get a 403, Two-factor authentication is required, on main and in the CI job Unit Tests of every pull request",
+        "Both pass today and with the process's clock 400 days and 10 years ahead, and still check the requirement's stored start as it is answered",
+        "No other backend test fails with the clock 400 days ahead because of a date it holds"
+      ],
+      "verified_by": [
+        "supervisor/tests/test_api_times.py"
+      ],
+      "passes": true,
+      "adr": [
+        "ADR-0386",
+        "ADR-0401"
+      ],
+      "notes": "Fixed on 2026-12-12. The tests stored a grace period of 3650 days, which src/auth/requirement.py holds within its longest choice, 30 (ADR-0386); they now store 30, and the fixture stored_before replaces requirement._now with the day after the stored start. The clock was moved with a library that interposes the wall clock of the test processes, not kept in the repository. With it 400 days ahead, the whole suite had 4 other failures, all made by the method: the files' times and Node.js kept the real clock (three tests of test_backup_files.py, one of test_webui_formats.py)."
+    },
+    {
       "id": "system.sd-standby-remove-interrupted",
       "category": "system",
       "description": "A Remove of the SD standby that stops at any step, and a Set up or sync that stops at any step, never leaves a card whose chooser counts boots that nothing sets back, so the board never boots the card's old copy by itself; a second Remove ends a Remove that stopped",
