@@ -1,4 +1,3 @@
-# syntax=docker/dockerfile:1
 # Cog (WPE WebKit) for an x86-64 PC with Intel graphics (the kitchen PC: Celeron N5095, Jasper Lake
 # UHD Graphics on i915): the same menu of YouTube TV and player of the pools' videos as the boards'
 # images (Dockerfile, Dockerfile.rk3588), from the same files.

@@ -6202,6 +6202,37 @@
         "ADR-0514"
       ],
       "notes": "Built 2026-12-02 (ADR-0514, decided by the owner: a margin of 120 seconds, every K1, uninstall.sh keeps the hook; host-level, so the device check and the reboot check of ADR-0018 apply, and here the reboots are the check). deploy/install.sh's configure_spacemit_k1 writes /usr/lib/systemd/system-shutdown/unos-k1-power-cycle.shutdown (mode 755); deploy/uninstall.sh keeps it and its print_completion names it with its rm; docs/INSTALL.md says it in the BPI-F3's section and in the manual installation. Tests first: the first 20 new tests of test_deploy_scripts.py failed on main (no hook in install.sh, no K1_POWER_CYCLE_HOOK in uninstall.sh); those the review added failed against the mutations below. Steps 1 and 2: TestInstallScript.test_on_a_spacemit_k1_a_reboot_becomes_a_power_cycle and test_other_hosts_get_no_shutdown_hook (a PC, an RK3588 and a BPI-W3), TestUninstallScript.test_the_completion_names_the_kept_power_cycle_hook_of_a_spacemit_k1, and TestK1PowerCycleHook, which runs the hook with sh (dash on Linux, also run with dash on macOS) against a sysfs and a /proc in tmp_path: the alarm at since_epoch + 120 after a sync, then systemctl poweroff --force --force; the PMIC's clock found beside another clock; poweroff, halt and kexec, no device tree, an RK3588, no clock, another chip's clock, the SoC's clock, an empty or fractional since_epoch, a refused write and an alarm not shown back all leave the reboot as it is, with nothing on stderr; the wait for another hook, for at most 30 seconds, not for a zombie, not for the hook itself, and none without the kernel's children list. A mutation check failed the tests for $PPID in place of $$, for zombies counted as running, for the old order of the compatible's redirections and for the sync left out. Device check on the owner's BPI-F3 (Armbian 6.18.45-current-spacemit, systemd 257, the release v0.1.4 in /opt/unos, untouched), 2026-12-02: a dry copy of the hook with systemctl replaced by echo set and read back the alarm on rtc0 (spacemit-pmic-rtc spacemit-rtc@spm8821) and cleared it; the hook then written by this branch's configure_spacemit_k1, sourced without main from /dev/shm as ADR-0509 did on the W3 (SD MiB 0.129, then 0.082 for the reviewed hook, whose sha256 matched the branch's); check.sh OK. Step 3, three systemctl reboots at the owner's word for each: (1) 19:43:28 UTC, the first hook with a margin of 60 s: the kernel from 19:45:23, Power Cycles 1,561 to 1,562; (2) 20:03:08, the reviewed hook with 120 s: the kernel from 20:05:34, SSH at 20:08:58, 1,562 to 1,563; (3) 20:13:34: the kernel from 20:15:59, SSH at 20:19:40, 1,563 to 1,564. Each time Unsafe Shutdowns stayed at 108, wakealarm was empty again, the drive answered its probe (8/0/0 default/read/poll queues, no timeout), /mnt/pools/data was mounted from /dev/nvme0n1 with discard=async, docker and unos active, both containers healthy and scripts/dev/check.sh OK (SD MiB 0.016, 0.000, 0.000). Review (fresh context, 2026-12-02): RISKs fixed: a margin of 60 s that a drive which stops answering during the shutdown outlasts (its queues' deletion waits up to the admin timeout of 60 s; the owner chose 120 s, and the hook syncs before it writes the alarm), the wait for a hook that had ended but was not yet reaped (zombies now count as ended; the first reboot's 30 s more before the kernel fits it), and tests that did not list the hook itself or test since_epoch; NITs fixed: the read-back shows that the kernel took the alarm, not what the PMIC holds (ADR, INSTALL.md, CHANGELOG), the P300 of ADR-0370 in the context, the compatible's error on a PC's console, the power schedule's alarm in rtc0 (ADR-0407) replaced at each reboot and set again by the supervisor, and update.sh, which does not write the hook. Left, with the reason: the board stays off if the device shutdown outlasts 120 s or the PMIC does not power on (no bound on the kernel's shutdown of other devices); a hung drive itself was never power-cycled by the hook, since none hung during the tests. Seen beside it, not this entry's: after each power cycle the F3's system clock was about 343 s behind its RTC until NTP synchronized, as fake-hwclock-load set it back to the time saved at the shutdown (PROGRESS.md, Log)."
+    },
+    {
+      "id": "deploy.kiosk-updates",
+      "category": "deploy",
+      "description": "A fix of the HDMI kiosk in tv/ reaches the boards that run the kiosk through UNOS's normal update: the host builds the kiosk image from the release's checkout and installs the host pieces that changed",
+      "steps": [
+        "On a board with the kiosk, an update from System > Updates or update.sh to a release whose tv/ changed ends with the new kiosk image and host pieces running, with no step by hand",
+        "An update to a release whose tv/ did not change leaves the kiosk's container running, without a restart",
+        "On a host without the kiosk, the update builds and installs nothing of it",
+        "A kiosk build or start that fails leaves the old image and host pieces running, and UNOS stays on the new release; an update of UNOS that rolls back leaves the kiosk untouched",
+        "A rollback by hand to an older release that has the kiosk's step brings that release's kiosk back",
+        "The build writes nothing to a board's system disk but the host pieces that changed, and is refused where Docker's data is on it",
+        "The kitchen PC, which has no UNOS, gets the newest release's kiosk with one command",
+        "After a reboot of each host, the updated kiosk shows its menu again (ADR-0018)"
+      ],
+      "verified_by": [
+        "supervisor/tests/test_deploy_scripts.py",
+        "supervisor/tests/test_tv_kiosk.py"
+      ],
+      "passes": false,
+      "adr": [
+        "ADR-0520",
+        "ADR-0510",
+        "ADR-0513",
+        "ADR-0508",
+        "ADR-0458",
+        "ADR-0486",
+        "ADR-0214",
+        "ADR-0018"
+      ],
+      "notes": "Built 2026-12-13 (ADR-0520, accepted by the owner that day): deploy/kiosk.sh, which update.sh starts last in the unit unos-kiosk-<time>. Tests, with fakes of docker, systemctl and systemd-run: TestUpdateScriptStartsTheKiosk and TestKioskScript. kiosk.sh also ran against a real Docker 29 with the classic image store on a Mac, with an image from scratch: a change of tv/ outside the image gave the same image ID and no restart, and a kiosk that did not stay up gave way to the old image. Missing, so passes stays false: every step on a host, none of which was touched. To check there: an update on each board after a release that has the step, with its MiB on the eMMC (scripts/dev/sd.sh measure); the same image ID from the cache on the BPI-W3's containerd image store; kiosk.sh update on the kitchen PC, from a checkout in /srv/k1-tv/unos; a reboot of each host (ADR-0018). The first release with the step needs deploy/kiosk.sh apply run once by hand on each board, since an update runs the update.sh of the version before."
     }
   ]
 }

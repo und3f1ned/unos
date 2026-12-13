@@ -1,4 +1,3 @@
-# syntax=docker/dockerfile:1
 # Cog (WPE WebKit) for the BPI-F3 (SpacemiT K1) with the K1's VPU and GPU from Bianbu: a menu of
 # YouTube TV and a player of the videos on the host's pools (k1-media.py, www/).
 #  - Debian 13: cog 0.18, WPE WebKit 2.48, GStreamer 1.26 (Bianbu has no WPE);

@@ -1,4 +1,3 @@
-# syntax=docker/dockerfile:1
 # Cog (WPE WebKit) for the RK3588 (the BPI-W3) with its VPU and GPU: the same menu of YouTube TV and
 # player of the pools' videos as the BPI-F3's image (Dockerfile), from the same files.
 #  - Debian 13: cog 0.18, WPE WebKit 2.48, GStreamer 1.26;

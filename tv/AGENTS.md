@@ -4,13 +4,14 @@ The kiosk shows a menu on a board's HDMI display while one is connected, and nev
 YouTube TV, and a player of the videos on the pools and on the LAN's shares that open as guest
 (ADR-0512). Cog (WPE WebKit) runs straight on DRM, with no compositor, in one container per board,
 and a BLE air-mouse remote drives it (ADR-0510). The kitchen's mini PC, Ubuntu with Intel graphics
-and no pools, runs it too, and suspends itself while nothing plays (ADR-0513). It is no part of UNOS's release:
-`deploy/install.sh` does not install it, and neither the supervisor nor the web UI knows it. Its
+and no pools, runs it too, and suspends itself while nothing plays (ADR-0513). `deploy/install.sh`
+does not install it, and neither the supervisor nor the web UI knows it; an update of UNOS brings a
+host that runs it the release's `tv/` (`deploy/kiosk.sh`, ADR-0520). Its
 names in the code and on the hosts are `k1-tv`, after its first board, the BPI-F3 (SpacemiT K1).
 
 ## Files
 
-This folder is the build context of the three images, flat, as the hosts' build folders are.
+This folder is the build context of the three images, flat.
 
 - Image recipes. `Dockerfile` is the BPI-F3's (K1): Debian 13 with Bianbu 2.3.5's VPU plugin,
   MPP and PowerVR userspace, which `collect-bianbu.sh` and `pick-deps.sh` copy out of Bianbu.
@@ -84,21 +85,30 @@ This folder is the build context of the three images, flat, as the hosts' build 
 
 ## On the boards
 
-- Each board builds `k1/cog:latest` in `/mnt/pools/data/apps/k1-cog/build`, a copy of this
-  folder: the BPI-F3 from `Dockerfile`, the BPI-W3 from `Dockerfile.rk3588`. The container
-  `k1-tv` keeps YouTube's sign-in, the cookies and the volume in
-  `/mnt/pools/data/apps/k1-cog/data`, and mounts the pools read-only.
-- The host pieces are installed with their modes:
+- Each board builds `k1/cog:latest` from this folder of its checkout `/opt/unos`: the BPI-F3 from
+  `Dockerfile`, the BPI-W3 from `Dockerfile.rk3588`. At the end of every update of UNOS,
+  `deploy/kiosk.sh apply` does it and installs the host pieces that changed; the image before stays
+  as `k1/cog:previous` (ADR-0520). The container `k1-tv` keeps YouTube's sign-in, the cookies and the
+  volume in `/mnt/pools/data/apps/k1-cog/data`, and mounts the pools read-only.
+- A kiosk fix so ships with a release. Before its tag it is looked at on the display of each kind of
+  host it changes: on that host, `deploy/kiosk.sh apply` of a clone of the branch on the pool (the
+  PC's disk) installs the kiosk of the clone's commit. Then the owner tags. A failed kiosk step shows only in the host's journal
+  (`journalctl -u 'unos-kiosk-*'`); `sudo /opt/unos/deploy/kiosk.sh apply` runs it again.
+- A host's first kiosk is installed by hand, with the modes of the host pieces:
   `install -m 0755 k1-tv-host.sh /usr/local/sbin/k1-tv`,
   `install -m 0644 k1-tv.service /etc/systemd/system/k1-tv.service`,
   `install -m 0644 k1-tv-power.rules /etc/udev/rules.d/72-k1-tv-power.rules`, then
-  `systemctl daemon-reload`, `udevadm control --reload` and `systemctl enable --now k1-tv`.
+  `systemctl daemon-reload`, `udevadm control --reload`, `deploy/kiosk.sh apply`, which builds the
+  image, and `systemctl enable --now k1-tv`.
 - On 2026-12-03 both boards run the files of the handoff this folder came from: the host script
-  and `k1-media.py` of ADR-0511 and ADR-0512 (`K1_TV_LAN`, `python3-smbc`) reach a board when
-  the owner installs the one and rebuilds the image.
-- The kitchen PC builds `k1/cog:latest` in `/srv/k1-tv/build`, a copy of this folder, from
-  `Dockerfile.x86`, keeps its data in `/srv/k1-tv/data`, and installs the boards' host script and
-  unit with the files of `pc/` instead of `k1-tv-power.rules`.
+  and `k1-media.py` of ADR-0511 and ADR-0512 (`K1_TV_LAN`, `python3-smbc`) reach a board with its
+  first `kiosk.sh apply`.
+- The kitchen PC has no UNOS and so no trigger: `sudo /srv/k1-tv/unos/deploy/kiosk.sh update` moves
+  its checkout there, a `git clone` of the repository by root, to the newest release and applies it,
+  from `Dockerfile.x86` (until that checkout exists, it builds in `/srv/k1-tv/build`, a copy of this
+  folder). It keeps its data in `/srv/k1-tv/data` and has the boards' host script and unit, with the
+  files of `pc/` instead of `k1-tv-power.rules`. Those are installed by hand: `kiosk.sh` names the
+  ones that differ, its own `local.conf` always among them.
 - No script of `scripts/dev/` builds, installs or starts the kiosk. Building its images, running
   its container and installing its host pieces on a board are the owner's actions (ADR-0211),
   and so is running a test tool there.

@@ -44,6 +44,14 @@
   stopped in that step can run again; its tests run stubs of them, never the host's own, and put a
   folder of their own in place of the system folders that the script adds to PATH (ADR-0378).
   There are no upgrade paths from older UNOS versions (ADR-0207).
+- `kiosk.sh` also runs as root, on a host with the HDMI kiosk (`tv/`, ADR-0520): `update.sh` starts
+  `kiosk.sh apply` of the new checkout last, in the unit `unos-kiosk-<time>`, where
+  `/etc/systemd/system/k1-tv.service` exists. It builds the kiosk image from the commit's `tv/` beside
+  the running one, installs the host pieces that differ, restarts the kiosk once, and puts the old
+  one back when it does not stay up. A board that keeps Docker's images on its system disk builds
+  nothing. `kiosk.sh update` is for the kitchen PC, which has no UNOS. It never prunes: it removes only
+  `k1/cog` images of its own. A change of `update.sh` itself takes effect from the release after, as
+  an update runs the script of the version before.
 - `reset-admin.sh` also runs as root on a user's host: it runs the emergency command line,
   `python -m src.emergency reset-admin`, in the supervisor container, with the new password on
   standard input (ADR-0284, `docs/RECOVERY.md`); `supervisor/tests/test_emergency.py` runs it

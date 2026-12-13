@@ -6,6 +6,9 @@ significant step. Features and their state live in `feature-list.json`, decision
 
 ## Now
 
+- On 2026-12-13 (Log): an update of UNOS brings the HDMI kiosk with it, `deploy.kiosk-updates` with
+  ADR-0520: built and tested here, on no host yet. It starts working with the release after the first
+  one that has it (Open owner actions, 22).
 - On 2026-12-13 (Log): the kiosk's loudness jumps and black screens in YouTube,
   `device.kiosk-youtube-faults` with ADR-0518, and the kitchen PC's missed reboots, ADR-0519. All of it is
   installed on the PC; both boards have the loudness jumps until their images are built again (step 22).
@@ -887,8 +890,41 @@ Open owner actions:
     kitchen PC on 2026-12-13 (Log), but for the checks its entries name as missing. For step 1
     of `device.kiosk-shares`, a UNOS board with a guest share, if the owner wants one listed:
     the BPI-F3 serves none and refuses the guest (ADR-0339).
+    From the release with ADR-0520 on, one command replaces the build and the installation by hand: on
+    each board, once after the update to it, `sudo /opt/unos/deploy/kiosk.sh apply` (later updates do it);
+    on the kitchen PC `sudo git clone https://github.com/und3f1ned/unos.git /srv/k1-tv/unos` once, then
+    `sudo /srv/k1-tv/unos/deploy/kiosk.sh update` after each release.
 
 ## Log
+
+### 2026-12-13: An update of UNOS brings the HDMI kiosk with it (deploy.kiosk-updates, ADR-0520)
+
+- The owner asked why a fix such as ADR-0518's gets no patch release. A release publishes the two
+  images of UNOS alone, so a tag would have brought the boards nothing. ADR-0520 compares the ways; the
+  owner chose the build on the host at the end of the update.
+- `deploy/kiosk.sh apply` builds the kiosk image from the release's `tv/`, installs the host pieces that
+  changed, restarts the kiosk once and puts the old one back when the new one does not stay up.
+  `deploy/update.sh` starts it last, in a unit of its own. `kiosk.sh update` is the kitchen PC's.
+- The recipes lost their `# syntax=docker/dockerfile:1` line, which fetched a moving tag at every build.
+- Tests first: `TestUpdateScriptStartsTheKiosk` and `TestKioskScript` of `test_deploy_scripts.py`, with
+  fakes of docker, systemctl and systemd-run, failed without the change; six deliberate faults in
+  `kiosk.sh` each fail some of them.
+- `kiosk.sh` also ran against the real Docker of the owner's Mac, with an image from scratch and fakes of
+  systemctl: first install, unchanged, a change outside the image, a change in it, one that does not stay
+  up, and the run after that. Its first version ended with `docker image prune -f`, as update.sh does, and so
+  removed about 36 untagged images of other projects there. It now removes only `k1/cog` images of its
+  own, with a test.
+- A review in a fresh context (ADR-0017) had nine findings, all fixed, the first six with tests: `update`
+  moved UNOS's own checkout while UNOS was stopped; a run cut off by the power or by Docker left a kiosk
+  that nobody had seen run as installed; the way back one release built the image again; the build's output
+  went to the journal; a needless error line in a rollback; nothing checked that `kiosk.sh` is executable;
+  tests that let faults pass; no written way to look at a fix on a board before its tag; unfinished text.
+- On the final tree `make check-fast` passed, and `make test` passed but for two of `test_request_limits.py`,
+  which want the uvicorn of the lock file and find an older one on this Mac. In the `make check` before the
+  review's fixes `test_lifespan_reconciles_pools` hung as it shut down; it did not again (it has hung so on
+  `main`'s code). The web UI's part of `make check` did not run: this worktree has no packages of it, and
+  nothing of it changed.
+- No host was touched: the boards and the PC still get their kiosk by hand until a release has this.
 
 ### 2026-12-13: The kiosk's loudness jumps and black screens, and the PC's missed reboots (device.kiosk-youtube-faults, device.kiosk-pc, ADR-0518, ADR-0519)
 

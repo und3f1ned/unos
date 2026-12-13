@@ -271,6 +271,14 @@ manager, encrypted backup uploads, health checks, CI checks).
   but a GitHub-hosted runner, and the check one with pools.
 
 ### Changed
+- **An update of UNOS brings the HDMI kiosk with it** (ADR-0520): on a host that runs the kiosk,
+  `update.sh`, and so System → Updates, ends by starting the new `deploy/kiosk.sh apply` in the unit
+  `unos-kiosk-<time>`. When the release changed `tv/`, it builds the kiosk image on the host while
+  the old one plays on, installs the host pieces that changed, restarts the kiosk once, and puts the
+  old one back when the new one does not stay up; UNOS stays on the new release either way. On the
+  kitchen PC, which has no UNOS, `kiosk.sh update` does the same by hand. No kiosk image is
+  published, because of the licence of the BPI-F3's GPU libraries. The first update to a release
+  with this step does not run it yet: run `sudo /opt/unos/deploy/kiosk.sh apply` once after it.
 - The repository is ready to be public (ADR-0498): `LICENSE` holds only the text of the GNU GPL
   version 3, so that GitHub names the license; the copyright and the notice of GPL-3.0-or-later
   moved to README.md, and `webui/package.json` names the license. The tests, docs and notes use
