@@ -1460,6 +1460,13 @@ def test_every_file_the_recipes_copy_is_in_their_folder():
                     assert sources and all((folder / source).exists() for source in sources), (name, step)
 
 
+def test_no_recipe_fetches_its_own_syntax():
+    # A `# syntax=docker/dockerfile:1` line fetches a moving tag from Docker Hub at every build, also one that
+    # takes every layer from the cache (ADR-0520).
+    for name in RECIPES:
+        assert not re.match(r"#\s*syntax\s*=", (TV / name).read_text()), name
+
+
 COG = ("https://github.com/Igalia/cog", "COG_COMMIT")
 
 

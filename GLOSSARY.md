@@ -325,8 +325,8 @@ statistics database.
 **HDMI kiosk**: The menu of YouTube TV and of the videos of the pools and of the kiosk's network
 shares that a board, or the kitchen's mini PC (ADR-0513), shows on its HDMI display while one is
 connected, instead of the OS console: Cog on DRM in the container `k1-tv`, started by the host's
-`k1-tv.service` and driven by a BLE air-mouse remote, built from `tv/`. It is no part of UNOS's
-release (ADR-0510). Avoid: TV app, media center, kiosk mode (a browser's).
+`k1-tv.service` and driven by a BLE air-mouse remote, built from `tv/`. No image of it is
+published: an update of UNOS builds it on a host that runs it (ADR-0510, ADR-0520). Avoid: TV app, media center, kiosk mode (a browser's).
 
 **Kiosk image**: The image `k1/cog:latest` that a host of the kiosk builds from `tv/`: the BPI-F3
 from `tv/Dockerfile`, the BPI-W3 from `tv/Dockerfile.rk3588`, the kitchen PC from

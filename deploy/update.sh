@@ -14,6 +14,8 @@
 # does not start or does not answer its health check, it is stopped, the
 # backup's database is put back, and the previous images and checkout start
 # again. Only one update runs at a time (a flock on /run/unos-update.lock).
+# On a host that runs the HDMI kiosk, kiosk.sh of the release follows
+# (ADR-0520).
 #
 # The in-app updater of System > Updates runs it too
 # (supervisor/src/updates/installer.py), without a terminal:
@@ -50,6 +52,8 @@ UNOS_REGISTRY="${UNOS_REGISTRY:-ghcr.io/und3f1ned}"
 RELEASE_TAG='^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
 BACKUP_DIR="/var/lib/unos/backups"
 SECRETS_FILE="/etc/unos/secrets.env"
+# The unit of a host that runs the HDMI kiosk (tv/, start_kiosk_update).
+KIOSK_UNIT_FILE="/etc/systemd/system/k1-tv.service"
 # Seconds the new version gets to answer over HTTP and HTTPS once
 # `docker compose up` has returned, before it is rolled back.
 HEALTH_TIMEOUT="${UNOS_HEALTH_TIMEOUT:-300}"
@@ -916,6 +920,25 @@ print_completion() {
     echo ""
 }
 
+# The HDMI kiosk of a host that runs it (tv/): the new checkout's kiosk.sh
+# builds its image and installs its host pieces (ADR-0520). In a unit of its
+# own, since a full build takes minutes: UNOS is updated whatever becomes of
+# the kiosk. A release from before kiosk.sh leaves the kiosk as it is.
+start_kiosk_update() {
+    local script="$UNOS_INSTALL_DIR/deploy/kiosk.sh" unit
+    [ -e "$KIOSK_UNIT_FILE" ] && [ -x "$script" ] || return 0
+    unit="unos-kiosk-$(date +%Y%m%d-%H%M%S)"
+    # A system unit has no HOME of its own; git and docker read their settings
+    # there. After=: a shutdown stops it before Docker, which putting the old
+    # kiosk back needs.
+    if systemd-run --unit="$unit" --description="UNOS: the HDMI kiosk of $NEW_VERSION" --collect --quiet \
+        --property=After=docker.service --setenv=HOME=/root "$script" apply; then
+        log_info "The HDMI kiosk of $NEW_VERSION follows, if it changed: journalctl -u $unit"
+    else
+        log_warn "The update of the HDMI kiosk did not start. Run it by hand: sudo $script apply"
+    fi
+}
+
 # Main
 main() {
     trap 'on_interrupt INT' INT
@@ -972,6 +995,7 @@ main() {
     fi
     cleanup_old_images
     print_completion
+    start_kiosk_update
 }
 
 # One line: bash reads the script while it runs, and the update replaces it.

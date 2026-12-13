@@ -1,4 +1,4 @@
-"""deploy/update.sh and install.sh, the compose files, the image build
+"""deploy/update.sh, kiosk.sh and install.sh, the compose files, the image build
 contexts, the CI workflow and the release workflow.
 
 update.sh runs in a sandbox: a local git "origin" with release tags, a clone
@@ -1351,6 +1351,647 @@ class TestUpdateScriptInApp:
         assert calls == [] and _git_calls(sandbox) == []
 
 
+class TestUpdateScriptStartsTheKiosk:
+    """The last step of update.sh: deploy/kiosk.sh of the new checkout, in a unit of its own, on a host that
+    runs the HDMI kiosk (ADR-0520)."""
+
+    KIOSK_HOST = 'KIOSK_UNIT_FILE="$STUB_DIR/k1-tv.service"'
+
+    @pytest.fixture
+    def kiosk_host(self, sandbox):
+        """The sandbox on a host with the kiosk's unit, and a newest release, v1.4.0, with kiosk.sh."""
+        (sandbox / "bin" / "systemd-run").write_text(
+            '#!/bin/bash\necho "systemd-run $*" >> "$STUB_DIR/calls"\n! grep -qx no-unit "$STUB_DIR/scenario"\n')
+        (sandbox / "bin" / "systemd-run").chmod(0o755)
+        (sandbox / "stub" / "k1-tv.service").write_text("[Unit]\n")
+        script = sandbox / "seed" / "deploy" / "kiosk.sh"
+        script.write_text("#!/bin/bash\n")
+        script.chmod(0o755)
+        _release(sandbox / "seed", 3, "v1.4.0")
+        return sandbox
+
+    @staticmethod
+    def _started(calls):
+        return [call for call in calls if call.startswith("systemd-run ")]
+
+    def test_the_kiosk_is_updated_last_and_outlives_the_update(self, kiosk_host):
+        result, calls = _run_update(kiosk_host, overrides=self.KIOSK_HOST)
+
+        assert result.returncode == 0, result.stdout + result.stderr
+        (started,) = self._started(calls)
+        assert calls[-1] == started and _index(calls, "curl") < _index(calls, "docker image prune")
+        # Stopped before Docker at a shutdown, so that it can still put the old kiosk back.
+        assert " --property=After=docker.service " in started
+        unit = re.search(r"--unit=(unos-kiosk-\d{8}-\d{6}) ", started)
+        assert unit and f"journalctl -u {unit.group(1)}" in result.stdout
+        assert " --collect " in started and " --setenv=HOME=/root " in started
+        assert started.endswith(f" {kiosk_host / 'install' / 'deploy' / 'kiosk.sh'} apply")
+
+    def test_a_host_without_the_kiosk_gets_none(self, kiosk_host):
+        (kiosk_host / "stub" / "k1-tv.service").unlink()
+
+        result, calls = _run_update(kiosk_host, overrides=self.KIOSK_HOST)
+
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert self._started(calls) == [] and "HDMI kiosk" not in result.stdout
+
+    def test_a_release_without_the_script_leaves_the_kiosk_alone(self, kiosk_host):
+        result, calls = _run_update(kiosk_host, overrides=self.KIOSK_HOST, args=(NEWER,))
+
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert self._started(calls) == []
+
+    def test_an_update_that_is_rolled_back_leaves_the_kiosk_alone(self, kiosk_host):
+        result, calls = _run_update(kiosk_host, "unhealthy", overrides=self.KIOSK_HOST)
+
+        assert result.returncode == 1 and self._started(calls) == []
+
+    def test_a_unit_that_does_not_start_is_no_failed_update(self, kiosk_host):
+        result, calls = _run_update(kiosk_host, "no-unit", overrides=self.KIOSK_HOST)
+
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert len(self._started(calls)) == 1
+        assert f"sudo {kiosk_host / 'install' / 'deploy' / 'kiosk.sh'} apply" in result.stdout
+
+    def test_the_in_app_rollback_brings_the_older_releases_kiosk_back(self, kiosk_host):
+        _release(kiosk_host / "seed", 4, "v1.5.0")
+        _git("fetch", "-q", "--tags", "origin", cwd=kiosk_host / "install")
+        _git("-c", "advice.detachedHead=false", "checkout", "-q", "--detach", "v1.5.0", cwd=kiosk_host / "install")
+        (kiosk_host / "stub" / "pulled").write_text(
+            "".join(f"ghcr.io/und3f1ned/unos-{service}:1.4.0\n" for service in ("supervisor", "webui")))
+        result_file = kiosk_host / "result"
+
+        result, calls = _run_update(
+            kiosk_host, overrides=self.KIOSK_HOST,
+            args=("--in-app", "rollback", "--backup", str(_in_app_backup(kiosk_host)), "--result", str(result_file),
+                  "v1.4.0"))
+
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert _result(result_file)[0] == "success"
+        assert len(self._started(calls)) == 1
+
+
+KIOSK_DOCKER_STUB = textwrap.dedent(
+    r"""
+    #!/bin/bash
+    # Docker with the images of k1/cog alone: one file per tag in $STUB_DIR/tags, which holds the image's ID.
+    echo "docker $*" >> "$STUB_DIR/calls"
+    has() { grep -qx "$1" "$STUB_DIR/scenario"; }
+    interrupt_at() {
+      if has "interrupt-at-$1" && [ ! -e "$STUB_DIR/interrupted" ]; then
+        touch "$STUB_DIR/interrupted"
+        kill -"$(sed -n 's/^signal=//p' "$STUB_DIR/scenario")" -- -"$(cat "$STUB_DIR/pgid")"
+        sleep 1
+      fi
+    }
+    # docker-stops: Docker is gone once the new kiosk has started.
+    if has docker-stops && [ -e "$STUB_DIR/runs" ]; then echo "Cannot connect to the Docker daemon" >&2; exit 1; fi
+    id_of() { case "$1" in sha256:*) echo "$1" ;; *) cat "$STUB_DIR/tags/${1##*:}" 2> /dev/null ;; esac; }
+    case "$1 $2" in
+      "image inspect")
+        id=$(id_of "${@: -1}"); [ -n "$id" ] || exit 1
+        # The names of the image, or its ID.
+        case "$*" in *RepoTags*) (cd "$STUB_DIR/tags" && grep -lxF "$id" -- * | tr '\n' ' ') ;; *) echo "$id" ;; esac ;;
+      "image tag") id=$(id_of "$3"); [ -n "$id" ] || exit 1; echo "$id" > "$STUB_DIR/tags/${4##*:}" ;;
+      "image rm")
+        id=$(id_of "$3")
+        # Docker keeps the last name of an image that a container uses.
+        if [ "$(grep -lxF "$id" "$STUB_DIR"/tags/* | wc -l)" -le 1 ] && grep -qs "^$id" "$STUB_DIR/container"; then
+          echo "Error response from daemon: conflict: unable to remove repository reference" >&2; exit 1
+        fi
+        case "$3" in sha256:*) ;; *) rm "$STUB_DIR/tags/${3##*:}" ;; esac ;;
+      "image ls") ls "$STUB_DIR/tags" ;;
+      "info --format")
+        if has no-docker; then echo "Cannot connect to the Docker daemon" >&2; exit 1; fi
+        if has containerd-store; then store=io.containerd.snapshotter.v1; else store=btrfs; fi
+        echo "/pool/.docker [[\"driver-type\",\"$store\"]]" ;;
+      "inspect "*)
+        # flapping: the container ends at once, and the service starts another.
+        if [ ! -e "$STUB_DIR/container" ]; then echo "Error: No such object: k1-tv" >&2; exit 1; fi
+        # short-lived: it ends after 40 s of the fake clock.
+        if grep -q flapping "$STUB_DIR/container"; then echo "flapping-$RANDOM$RANDOM"
+        elif grep -q short-lived "$STUB_DIR/container"; then echo "short-lived-$(($(cat "$STUB_DIR/clock") / 40))"
+        else cat "$STUB_DIR/container"; fi ;;
+      "build "*)
+        interrupt_at build
+        echo "#7 a line of the build's output"
+        if has build-fails; then echo "ERROR: failed to solve" >&2; exit 1; fi
+        context=${@: -1}
+        cp -Rp "$context" "$STUB_DIR/context"
+        echo "$BUILDX_NO_DEFAULT_ATTESTATIONS $BUILDX_CONFIG" > "$STUB_DIR/build-env"
+        while [ "$1" != -t ]; do shift; done
+        # The same files in the image give the same ID, as a build from the cache does.
+        id=$(cd "$context" && cat Dockerfile* k1-media.py | cksum | cut -d' ' -f1)
+        echo "sha256:$id$(sed -n 's/^# it is //p' "$context/k1-media.py")" > "$STUB_DIR/tags/${2##*:}" ;;
+      *) echo "unexpected: docker $*" >&2; exit 99 ;;
+    esac
+    """
+).lstrip()
+
+# k1-tv.service as systemd has it: its state in $STUB_DIR/service (active without the file), its
+# container from k1/cog:latest after a restart.
+KIOSK_SYSTEMCTL_STUB = textwrap.dedent(
+    r"""
+    #!/bin/bash
+    echo "systemctl $*" >> "$STUB_DIR/calls"
+    runs=$(cat "$STUB_DIR/runs" 2> /dev/null || echo 0)
+    state=$(cat "$STUB_DIR/service" 2> /dev/null || echo active)
+    case "$1" in
+      show)
+        case "$*" in
+          *--value*) echo "$state" ;;
+          *) echo "ActiveState=$state"; echo "InvocationID=$runs" ;;
+        esac ;;
+      restart)
+        echo $((runs + 1)) > "$STUB_DIR/runs"
+        rm -f "$STUB_DIR/container"
+        # interrupt-at-restart: at the first restart; with again, also at the one that puts the old kiosk back.
+        if grep -qx interrupt-at-restart "$STUB_DIR/scenario" &&
+          { [ "$runs" = 0 ] || grep -qx again "$STUB_DIR/scenario"; }; then
+          kill -"$(sed -n 's/^signal=//p' "$STUB_DIR/scenario")" -- -"$(cat "$STUB_DIR/pgid")"
+          sleep 1
+        fi
+        if grep -q '^# it fails' "$KIOSK_HOST_DIR/usr/local/sbin/k1-tv"; then echo failed > "$STUB_DIR/service"; exit 1; fi
+        if grep -q '^# it ends' "$KIOSK_HOST_DIR/usr/local/sbin/k1-tv"; then echo activating > "$STUB_DIR/service"; exit 0; fi
+        echo active > "$STUB_DIR/service"
+        image=$(cat "$STUB_DIR/tags/latest")
+        case "$image" in *broken*) ;; *) echo "$image-$runs" > "$STUB_DIR/container" ;; esac ;;
+    esac
+    exit 0
+    """
+).lstrip()
+
+
+def _kiosk_lib():
+    """deploy/kiosk.sh without its last line (`main "$@"; exit`), to be sourced."""
+    return (REPO_ROOT / "deploy" / "kiosk.sh").read_text().rstrip("\n").rsplit("\n", 1)[0] + "\n"
+
+
+class TestKioskScript:
+    """deploy/kiosk.sh (ADR-0520) in a sandbox: a checkout of a release with this repository's tv/, a host
+    folder that runs the kiosk of that release, and fakes of docker and systemctl. The waits are on a fake
+    clock."""
+
+    PIECES = {"k1-tv-host.sh": "usr/local/sbin/k1-tv", "k1-tv.service": "etc/systemd/system/k1-tv.service",
+              "k1-tv-power.rules": "etc/udev/rules.d/72-k1-tv-power.rules"}
+    OLD_IMAGE = "sha256:built-by-hand"
+
+    @pytest.fixture
+    def board(self, tmp_path):
+        """A BPI-F3 that runs a kiosk image built by hand, with a display, and the host pieces of v1.2.0."""
+        _git("init", "-q", "--bare", str(tmp_path / "origin.git"), cwd=tmp_path)
+        seed = tmp_path / "seed"
+        _git("clone", "-q", str(tmp_path / "origin.git"), str(seed), cwd=tmp_path)
+        shutil.copytree(REPO_ROOT / "tv", seed / "tv", ignore=shutil.ignore_patterns("__pycache__"))
+        (seed / "deploy").mkdir()
+        script = seed / "deploy" / "kiosk.sh"
+        script.write_text('#!/bin/bash\necho "kiosk.sh of $(git -C "$(dirname "$0")" describe --tags) $*"\n')
+        script.chmod(0o755)
+        _release(seed, 1, INSTALLED)
+        _git("clone", "-q", str(tmp_path / "origin.git"), str(tmp_path / "checkout"), cwd=tmp_path)
+
+        host = tmp_path / "host"
+        for file, path in self.PIECES.items():
+            (host / path).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy(REPO_ROOT / "tv" / file, host / path)
+        (host / "dev/dri/by-path").mkdir(parents=True)
+        (host / "sys/class/drm/card1-HDMI-A-1").mkdir(parents=True)
+        (host / "sys/class/drm/card1-HDMI-A-1/status").write_text("connected\n")
+
+        bin_dir = tmp_path / "bin"
+        bin_dir.mkdir()
+        for name, body in {
+            "docker": KIOSK_DOCKER_STUB, "systemctl": KIOSK_SYSTEMCTL_STUB, "flock": FLOCK_STUB,
+            "udevadm": '#!/bin/bash\necho "udevadm $*" >> "$STUB_DIR/calls"\n',
+            "timeout": '#!/bin/bash\nwhile [[ $1 == --* ]]; do shift; done\nshift\nexec "$@"\n',
+            # The pool and the system disk, or everything on the one disk (one-disk); /var/lib/containerd is
+            # on the system disk.
+            "df": '#!/bin/bash\necho "Filesystem 1024-blocks"\ncase "${@: -1}" in\n'
+                  '  /pool/*) if grep -qx one-disk "$STUB_DIR/scenario"; then echo "/dev/mmcblk0p1 1"; '
+                  'else echo "/dev/sda 1"; fi ;;\n  *) echo "/dev/mmcblk0p1 1" ;;\nesac\n',
+        }.items():
+            (bin_dir / name).write_text(body)
+            (bin_dir / name).chmod(0o755)
+        stub = tmp_path / "stub"
+        (stub / "tags").mkdir(parents=True)
+        (stub / "tags" / "latest").write_text(f"{self.OLD_IMAGE}\n")
+        (stub / "tags" / "2026-12-04").write_text("sha256:kept-by-hand\n")
+        (stub / "container").write_text("the-old-container\n")
+        (tmp_path / "run").mkdir()
+        (tmp_path / "kiosk-lib.sh").write_text(_kiosk_lib())
+        return tmp_path
+
+    @staticmethod
+    def _command(board, *args, scenario=(), **env):
+        """The command and the environment of main() of kiosk.sh in the sandbox."""
+        (board / "stub" / "scenario").write_text("".join(f"{s}\n" for s in scenario))
+        (board / "stub" / "calls").write_text("")
+        env = {
+            **_without_git_variables(os.environ),
+            "PATH": f"{board / 'bin'}:{os.environ['PATH']}",
+            "STUB_DIR": str(board / "stub"),
+            "KIOSK_HOST_DIR": str(board / "host"),
+            "PYTHON": sys.executable,
+            "SANDBOX": str(board),
+            **env,
+        }
+        return [
+            *_WITH_DEFAULT_SIGNALS, "bash", "-c",
+            'echo $$ > "$STUB_DIR/pgid"; . "$SANDBOX/kiosk-lib.sh"; check_root() { :; };'
+            ' HOST="$SANDBOX/host"; CHECKOUT="$SANDBOX/checkout"; RUN_DIR="$SANDBOX/run";'
+            ' sleep() { SECONDS=$((SECONDS + $1)); echo "$SECONDS" > "$STUB_DIR/clock"; }; main "$@"',
+            "kiosk", *args,
+        ], env
+
+    def _run(self, board, *args, scenario=(), **env):
+        command, env = self._command(board, *(args or ("apply",)), scenario=scenario, **env)
+        result = subprocess.run(command, check=False, env=env, stdin=subprocess.DEVNULL, capture_output=True,
+                                text=True, timeout=120, start_new_session=True)
+        assert list((board / "run").glob("unos-kiosk.*/")) == [], "the working folder stayed"
+        assert not any("unexpected" in line for line in result.stderr.splitlines()), result.stderr
+        return result, (board / "stub" / "calls").read_text().splitlines()
+
+    @staticmethod
+    def _tags(board):
+        return {path.name: path.read_text().strip() for path in (board / "stub" / "tags").iterdir()}
+
+    @staticmethod
+    def _of(calls, *prefixes):
+        return [call for call in calls if call.startswith(prefixes)]
+
+    @staticmethod
+    def _tree(board):
+        return subprocess.run(["git", "rev-parse", "HEAD:tv"], cwd=board / "checkout", check=True, text=True,
+                              capture_output=True, env=_without_git_variables(os.environ)).stdout.strip()
+
+    def _move(self, board, changes, tag=NEWER):
+        """A release `tag` with `changes` ({file of tv/: text added at its end}), which the checkout is moved to."""
+        for file, text in changes.items():
+            with (board / "seed" / "tv" / file).open("a") as f:
+                f.write(text)
+        _release(board / "seed", 2, tag)
+        _git("fetch", "-q", "origin", f"refs/tags/{tag}:refs/tags/{tag}", cwd=board / "checkout")
+        _git("-c", "advice.detachedHead=false", "checkout", "-q", "--detach", tag, cwd=board / "checkout")
+
+    def _installed(self, board, file):
+        return (board / "host" / self.PIECES[file]).read_text()
+
+    def test_a_new_kiosk_is_built_beside_the_old_one_then_installed_with_one_restart(self, board):
+        self._move(board, {"k1-media.py": "# new\n", "k1-tv-host.sh": "# new\n", "k1-tv-power.rules": "# new\n"})
+        # What the checkout holds beyond its commit is no part of the kiosk.
+        (board / "checkout" / "tv" / "k1-media.py").write_text("# edited on the host\n")
+
+        result, calls = self._run(board)
+
+        assert result.returncode == 0, result.stdout + result.stderr
+        context = board / "stub" / "context"
+        assert (context / "k1-media.py").read_text().endswith("# new\n")
+        assert stat.S_IMODE((context / "k1-media.py").stat().st_mode) & 0o022 == 0  # as in a checkout
+        tags = self._tags(board)
+        assert tags["previous"] == self.OLD_IMAGE and tags["latest"] == tags[self._tree(board)] != self.OLD_IMAGE
+        for file, path in self.PIECES.items():
+            assert (board / "host" / path).read_bytes() == (board / "seed" / "tv" / file).read_bytes()
+            assert stat.S_IMODE((board / "host" / path).stat().st_mode) == (0o755 if path.startswith("usr") else 0o644)
+            assert [p.name for p in (board / "host" / path).parent.iterdir()] == [Path(path).name]
+        (build,), (restart,) = self._of(calls, "docker build "), self._of(calls, "systemctl restart ")
+        assert restart == "systemctl restart k1-tv.service"
+        assert calls.index(build) < _index(calls, "docker image tag ") < calls.index("systemctl daemon-reload") < (
+            calls.index(restart))
+        assert calls.index("udevadm control --reload") < calls.index(restart)
+        # No attestation, whose time would give each build an ID of its own, and buildx's own records in RAM,
+        # not in root's home on the system disk.
+        attestations, buildx = (board / "stub" / "build-env").read_text().split()
+        assert attestations == "1" and buildx.startswith(f"{board / 'run'}/")
+        # Nor the build's output, which a unit writes to the journal.
+        assert "a line of the build's output" not in result.stdout + result.stderr
+
+    @pytest.mark.parametrize("node, recipe", [
+        (None, "Dockerfile"),
+        ("mpp_service", "Dockerfile.rk3588"),
+        ("dri/by-path/pci-0000:00:02.0-card", "Dockerfile.x86"),
+    ])
+    def test_the_recipe_is_the_one_of_the_hosts_devices(self, board, node, recipe):
+        if node:
+            (board / "host/dev" / node).write_text("")
+
+        result, calls = self._run(board)
+
+        assert result.returncode == 0, result.stdout + result.stderr
+        (build,) = self._of(calls, "docker build ")
+        assert re.search(rf" -f \S+/tv/{re.escape(recipe)} ", build), build
+
+    def test_an_unchanged_kiosk_is_neither_built_nor_restarted_again(self, board):
+        assert self._run(board)[0].returncode == 0
+        before = self._tags(board)
+
+        result, calls = self._run(board)
+
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert self._of(calls, "docker build ", "docker image tag ", "systemctl restart ", "systemctl daemon") == []
+        assert self._tags(board) == before
+
+    def test_a_change_that_is_not_in_the_image_restarts_nothing(self, board):
+        assert self._run(board)[0].returncode == 0
+        before = self._tags(board)
+        old_tree = self._tree(board)
+        self._move(board, {"AGENTS.md": "new\n"})
+
+        result, calls = self._run(board)
+
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert len(self._of(calls, "docker build ")) == 1
+        assert self._of(calls, "systemctl restart ", "systemctl daemon") == []
+        # The image has the name of the tv/ it was built from, for the next run; that of the one before goes,
+        # and what the owner named stays.
+        after = self._tags(board)
+        assert after == {**{k: v for k, v in before.items() if k != old_tree}, self._tree(board): before["latest"]}
+        assert after["2026-12-04"] == "sha256:kept-by-hand"
+
+    def test_the_way_back_to_the_release_before_builds_nothing(self, board):
+        assert self._run(board)[0].returncode == 0
+        of_before = self._tags(board)["latest"]
+        self._move(board, {"k1-media.py": "# new\n"})
+        assert self._run(board)[0].returncode == 0
+        _git("checkout", "-q", "--detach", INSTALLED, cwd=board / "checkout")
+
+        result, calls = self._run(board, scenario=["build-fails"])
+
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert self._tags(board)["latest"] == of_before and self._of(calls, "docker build ") == []
+
+    @pytest.mark.parametrize("named", [False, True], ids=["without-a-name", "named-by-the-owner"])
+    def test_only_the_kiosks_own_image_before_the_last_is_removed(self, board, named):
+        # Never a `docker image prune`: the images without a name of everything else on the host stay.
+        if named:
+            (board / "stub" / "tags" / "by-hand").write_text(f"{self.OLD_IMAGE}\n")
+        _, first = self._run(board)
+        self._move(board, {"k1-media.py": "# new\n"})
+
+        result, second = self._run(board)
+
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert self._tags(board)["previous"] != self.OLD_IMAGE
+        assert [call for call in first if ("sha256:" in call and " rm " in call) or "prune" in call] == []
+        removed = [call for call in self._of(second, "docker image rm ", "docker image prune") if "sha256:" in call
+                   or "prune" in call]
+        assert removed == ([] if named else [f"docker image rm {self.OLD_IMAGE}"])
+
+    def test_a_change_of_the_host_script_alone_keeps_the_image(self, board):
+        assert self._run(board)[0].returncode == 0
+        before = self._tags(board)
+        self._move(board, {"k1-tv-host.sh": "# new\n"})
+
+        result, calls = self._run(board)
+
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert self._installed(board, "k1-tv-host.sh").endswith("# new\n")
+        assert len(self._of(calls, "systemctl restart ")) == 1
+        assert (self._tags(board)["latest"], self._tags(board)["previous"]) == (before["latest"], before["previous"])
+
+    def test_a_pc_gets_no_power_rule_and_the_names_of_its_own_files_that_differ(self, board):
+        host = board / "host"
+        (host / "dev/dri/by-path/pci-0000:00:02.0-card").write_text("")
+        (host / self.PIECES["k1-tv-power.rules"]).unlink()
+        installed = {}
+        for file in (REPO_ROOT / "tv" / "pc").iterdir():
+            match = re.search(r"Installed as (/[\w./-]+?)[.,]?(?:\s|$)", file.read_text())
+            assert match, file.name
+            installed[file.name] = match.group(1)
+            (host / match.group(1)[1:]).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy(file, host / match.group(1)[1:])
+        panic, watchdog = installed["90-k1-tv-panic.conf"], installed["k1-tv-watchdog"]
+        (host / panic[1:]).write_text("older\n")
+        (host / watchdog[1:]).unlink()
+
+        # Its Docker is on its one disk, as on any PC.
+        result, _ = self._run(board, scenario=["one-disk"])
+
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert not (host / self.PIECES["k1-tv-power.rules"]).exists()
+        named = [path for path in installed.values() if re.search(rf"{re.escape(path)}(?=\s|$)", result.stdout)]
+        assert sorted(named) == sorted([panic, watchdog])
+        assert (host / panic[1:]).read_text() == "older\n" and not (host / watchdog[1:]).exists()
+
+    def test_a_build_that_fails_changes_nothing(self, board):
+        self._move(board, {"k1-media.py": "# new\n", "k1-tv-host.sh": "# new\n"})
+        before = self._tags(board)
+
+        result, calls = self._run(board, scenario=["build-fails"])
+
+        assert result.returncode == 1 and "The old kiosk stays" in result.stderr
+        assert "ERROR: failed to solve" in result.stderr
+        assert self._tags(board) == before
+        assert not self._installed(board, "k1-tv-host.sh").endswith("# new\n")
+        assert self._of(calls, "systemctl restart ", "docker image tag ") == []
+
+    @pytest.mark.parametrize("changes", [
+        {"k1-media.py": "# it is broken\n"},  # no container
+        {"k1-media.py": "# it is flapping\n"},  # a container that ends, again and again
+        {"k1-media.py": "# it is short-lived\n"},  # a container that ends after 40 s
+        {"k1-tv-host.sh": "# it ends\n"},  # a service that does not stay
+        {"k1-tv-host.sh": "# it fails\n"},  # a service that does not start
+    ], ids=["no-container", "container-that-ends", "container-that-ends-later", "service-that-ends", "service-that-fails"])
+    @pytest.mark.parametrize("previous", [None, "sha256:the-one-before"], ids=["first-update", "later-update"])
+    def test_a_kiosk_that_does_not_stay_up_gives_way_to_the_old_one(self, board, changes, previous):
+        if previous:
+            (board / "stub" / "tags" / "previous").write_text(f"{previous}\n")
+        (board / "host" / self.PIECES["k1-tv-power.rules"]).unlink()  # an old host without one of the pieces
+        self._move(board, {"k1-media.py": "", "k1-tv-host.sh": "", **changes})
+        before = self._tags(board)
+        old_script = self._installed(board, "k1-tv-host.sh")
+
+        result, calls = self._run(board)
+
+        assert result.returncode == 1, result.stdout
+        assert "The old kiosk runs again" in result.stderr
+        assert self._tags(board) == before
+        assert self._installed(board, "k1-tv-host.sh") == old_script
+        assert stat.S_IMODE((board / "host" / self.PIECES["k1-tv-host.sh"]).stat().st_mode) == 0o755
+        assert not (board / "host" / self.PIECES["k1-tv-power.rules"]).exists()
+        assert len(self._of(calls, "systemctl restart ")) == 2
+        assert (board / "stub" / "container").read_text().startswith(self.OLD_IMAGE)
+
+    def test_a_rollback_of_the_image_alone_touches_no_host_piece(self, board):
+        self._move(board, {"k1-media.py": "# it is broken\n"})
+        before = self._tags(board)
+
+        result, _ = self._run(board)
+
+        assert result.returncode == 1 and self._tags(board) == before
+        assert [line for line in result.stderr.splitlines() if not line.startswith("kiosk: ")] == []
+
+    @pytest.mark.parametrize("change, runs", [("# new\n", True), ("# it is broken\n", False)], ids=["good", "broken"])
+    def test_a_run_cut_off_before_its_verdict_is_finished_by_the_next(self, board, change, runs):
+        # Docker, or the power, goes while the new kiosk is being looked at: the old one cannot be put back.
+        self._move(board, {"k1-media.py": change})
+        before = self._tags(board)
+        cut, _ = self._run(board, scenario=["docker-stops"])
+        assert cut.returncode == 1 and self._tags(board)["latest"] != self.OLD_IMAGE
+        (board / "stub" / "runs").unlink()
+
+        result, calls = self._run(board)
+
+        assert len(self._of(calls, "systemctl restart ")) == (1 if runs else 2), result.stdout + result.stderr
+        assert self._of(calls, "docker build ") == []
+        if runs:
+            assert result.returncode == 0, result.stdout + result.stderr
+            assert self._tags(board)["previous"] == self.OLD_IMAGE != self._tags(board)["latest"]
+        else:
+            assert result.returncode == 1 and "The old kiosk runs again" in result.stderr
+            assert self._tags(board)["latest"] == before["latest"] == self.OLD_IMAGE
+        assert set(self._tags(board)) == {"latest", "previous", "2026-12-04", *([self._tree(board)] if runs else [])}
+        assert self._run(board)[0].returncode == (0 if runs else 1)
+
+    def test_a_first_kiosk_that_does_not_stay_up_is_not_taken_for_installed(self, board):
+        for tag in ("latest", "2026-12-04"):
+            (board / "stub" / "tags" / tag).unlink()
+        self._move(board, {"k1-media.py": "# it is broken\n"})
+        assert self._run(board)[0].returncode == 1
+
+        result, calls = self._run(board)
+
+        assert result.returncode == 1 and len(self._of(calls, "systemctl restart ")) >= 1
+
+    def test_without_a_display_the_service_alone_counts(self, board):
+        (board / "host/sys/class/drm/card1-HDMI-A-1/status").write_text("disconnected\n")
+        self._move(board, {"k1-media.py": "# it is broken\n"})  # the fake starts no container of it
+
+        result, _ = self._run(board)
+
+        assert result.returncode == 0, result.stdout + result.stderr
+
+    def test_a_service_that_the_owner_stopped_stays_stopped(self, board):
+        (board / "stub" / "service").write_text("inactive\n")
+        self._move(board, {"k1-media.py": "# new\n", "k1-tv-host.sh": "# new\n"})
+
+        result, calls = self._run(board)
+
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert self._tags(board)["previous"] == self.OLD_IMAGE
+        assert self._installed(board, "k1-tv-host.sh").endswith("# new\n")
+        assert "systemctl daemon-reload" in calls and self._of(calls, "systemctl restart ") == []
+
+    def test_a_service_that_gave_up_gets_its_fix(self, board):
+        # systemd refuses to start a unit past its StartLimitBurst until reset-failed.
+        (board / "stub" / "service").write_text("failed\n")
+
+        result, calls = self._run(board)
+
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert calls.index("systemctl reset-failed k1-tv.service") < calls.index("systemctl restart k1-tv.service")
+
+    @pytest.mark.parametrize("scenario", [["one-disk"], ["containerd-store"]],
+                             ids=["docker-on-the-system-disk", "containerd-on-the-system-disk"])
+    def test_a_board_builds_nothing_on_its_system_disk(self, board, scenario):
+        self._move(board, {"k1-tv-host.sh": "# new\n"})
+
+        result, calls = self._run(board, scenario=scenario)
+
+        assert result.returncode == 1 and "system disk" in result.stderr
+        assert self._of(calls, "docker build ", "docker image tag ", "systemctl restart ") == []
+        assert not self._installed(board, "k1-tv-host.sh").endswith("# new\n")
+
+    def test_containerds_root_on_the_pool_is_read_from_its_configuration(self, board):
+        (board / "host/etc/containerd").mkdir(parents=True)
+        (board / "host/etc/containerd/config.toml").write_text('version = 2\nroot = "/pool/.containerd"\n')
+
+        result, calls = self._run(board, scenario=["containerd-store"])
+
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert len(self._of(calls, "docker build ")) == 1
+
+    @pytest.mark.parametrize("args", [("apply",), ("update",)])
+    def test_a_host_without_the_kiosk_gets_none(self, board, args):
+        (board / "host" / self.PIECES["k1-tv.service"]).unlink()
+
+        result, calls = self._run(board, *args)
+
+        assert result.returncode == 1 and "no HDMI kiosk" in result.stderr
+        assert calls == []
+
+    @pytest.mark.parametrize("signal_name", ["INT", "TERM", "HUP"])
+    @pytest.mark.parametrize("stage, restarts", [("build", 0), ("restart", 2)])
+    def test_a_run_that_is_stopped_leaves_the_old_kiosk(self, board, stage, restarts, signal_name):
+        self._move(board, {"k1-media.py": "# new\n", "k1-tv-host.sh": "# new\n"})
+        before = self._tags(board)
+
+        # A second signal, as systemd's or an impatient owner's, does not cut the way back short.
+        result, calls = self._run(board, scenario=[f"interrupt-at-{stage}", "again", f"signal={signal_name}"])
+
+        assert result.returncode != 0
+        tags = self._tags(board)
+        # Nobody saw the old kiosk stay up: the next run looks.
+        assert tags.pop("unchecked", None) == (self.OLD_IMAGE if stage == "restart" else None)
+        assert tags == before
+        # No look at the old kiosk, for which a stop of the unit leaves no time.
+        assert "runs again" not in result.stderr and "does not stay up" not in result.stderr
+        assert not self._installed(board, "k1-tv-host.sh").endswith("# new\n")
+        assert len(self._of(calls, "systemctl restart ")) == restarts
+
+    def test_a_second_run_waits_for_the_first(self, board):
+        command, env = self._command(board, "apply")
+        with _lock_held(board / "run" / "unos-kiosk.lock"):
+            waiting = subprocess.Popen(command, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                       stderr=subprocess.STDOUT, text=True, start_new_session=True)
+            with pytest.raises(subprocess.TimeoutExpired):
+                waiting.wait(timeout=1)
+            assert "docker build" not in (board / "stub" / "calls").read_text()
+        output, _ = waiting.communicate(timeout=60)
+
+        assert waiting.returncode == 0, output
+        assert "docker build" in (board / "stub" / "calls").read_text()
+
+    @pytest.mark.parametrize("args", [(), ("install",), ("apply", "v1.3.0")])
+    def test_other_arguments_print_the_usage(self, board, args):
+        command, env = self._command(board, *args)
+        result = subprocess.run(command, check=False, env=env, capture_output=True, text=True, timeout=30)
+
+        assert result.returncode == 2 and "usage:" in result.stderr
+        assert (board / "stub" / "calls").read_text() == ""
+
+    def test_update_takes_the_newest_release_and_runs_its_script(self, board):
+        _release(board / "seed", 3, "v1.10.0")
+        _release(board / "seed", 2, "v1.9.0")
+
+        result, _ = self._run(board, "update")
+
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert "kiosk.sh of v1.10.0 apply" in result.stdout
+
+    @pytest.mark.parametrize("sign", ["its-checkout", "its-unit"])
+    def test_update_leaves_a_checkout_of_unos_to_update_sh(self, board, sign):
+        # Also while UNOS is stopped, when its containers are gone (docker compose down of its unit).
+        _release(board / "seed", 2, NEWER)
+        env = {}
+        if sign == "its-unit":
+            (board / "host/etc/systemd/system/unos.service").write_text("[Unit]\n")
+        else:
+            env["UNOS_INSTALL_DIR"] = str(board / "checkout")
+
+        result, _ = self._run(board, "update", **env)
+
+        assert result.returncode == 1 and "update.sh" in result.stderr
+        assert (board / "checkout" / "VERSION").read_text() == "1\n"
+
+    def test_update_keeps_local_changes(self, board):
+        _release(board / "seed", 2, NEWER)
+        (board / "checkout" / "VERSION").write_text("local edit\n")
+
+        result, _ = self._run(board, "update")
+
+        assert result.returncode == 1 and "local changes" in result.stderr
+        assert (board / "checkout" / "VERSION").read_text() == "local edit\n"
+
+    def test_update_does_not_go_to_a_release_without_the_script(self, board):
+        _git("rm", "-q", "deploy/kiosk.sh", cwd=board / "seed")
+        _release(board / "seed", 2, NEWER)
+
+        result, _ = self._run(board, "update")
+
+        assert result.returncode == 1 and NEWER in result.stderr
+        assert (board / "checkout" / "VERSION").read_text() == "1\n"
+
+
 def _install_lib(tmp_path, paths):
     """install.sh without its last line (`main "$@"`), with the system paths
     in `paths` moved into tmp_path. Returns the path of the copy."""
@@ -2563,10 +3204,21 @@ def test_install_and_update_name_releases_and_their_images_alike(name):
     assert _shell_function("install.sh", name) == _shell_function("update.sh", name)
 
 
+def test_the_kiosk_script_is_executable_in_the_repository():
+    # update.sh leaves a checkout whose kiosk.sh is not executable without its kiosk, as one that has none.
+    assert os.access(REPO_ROOT / "deploy" / "kiosk.sh", os.X_OK)
+
+
+def test_the_kiosk_script_names_releases_as_update_does():
+    assert _shell_function("kiosk.sh", "newest_release") == _shell_function("update.sh", "newest_release")
+
+
 def test_install_and_update_take_the_same_registry_and_release_tags():
-    for line in ('UNOS_REGISTRY="${UNOS_REGISTRY:-ghcr.io/und3f1ned}"',
-                 "RELEASE_TAG='^v(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$'"):
-        for script in ("install.sh", "update.sh"):
+    for line, scripts in (
+            ('UNOS_REGISTRY="${UNOS_REGISTRY:-ghcr.io/und3f1ned}"', ("install.sh", "update.sh")),
+            ("RELEASE_TAG='^v(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$'",
+             ("install.sh", "update.sh", "kiosk.sh"))):
+        for script in scripts:
             assert (REPO_ROOT / "deploy" / script).read_text().count(f"\n{line}\n") == 1, (script, line)
 
 

@@ -515,6 +515,7 @@ and this index, and `make check-fast` runs it.
 | [0499](0499-the-supervisor-image-builds-for-linux-arm-v7-with-its-compilers-in-a-build-stage-and-an-armv7-host-keeps-building-it.md) | The supervisor's image builds for linux/arm/v7 with its compilers in a build stage, and an ARMv7 host keeps building it | accepted | 2026-11-24 |
 | [0507](0507-the-supervisor-image-upgrades-its-bases-debian-packages-before-its-installs.md) | The supervisor's image upgrades its base's Debian packages before its installs | accepted | 2026-11-28 |
 | [0517](0517-the-web-uis-image-upgrades-its-bases-alpine-packages.md) | The web UI's image upgrades its base's Alpine packages | accepted | 2026-12-12 |
+| [0520](0520-an-update-of-unos-builds-the-hdmi-kiosk-on-the-hosts-that-run-it-and-no-kiosk-image-is-published.md) | An update of UNOS builds the HDMI kiosk on the hosts that run it, and no kiosk image is published | accepted | 2026-12-13 |
 
 ## Device
 

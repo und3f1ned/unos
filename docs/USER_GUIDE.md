@@ -2905,7 +2905,10 @@ fact has one place: the dashboard summarizes some of them and links there.
   again), **Update history** lists the updates, and **Automatic install**
   installs a newer stable release at the interval you set (1 to 168 hours),
   the first time one interval after you turn it on. When the unit's output is
-  needed, `journalctl -u unos-update-<time>` on the host shows it. The
+  needed, `journalctl -u unos-update-<time>` on the host shows it. On a board with
+  the HDMI kiosk, the kiosk follows in a unit of its own, `unos-kiosk-<time>`, and
+  restarts once if the release changed it; a kiosk that fails does not fail the
+  update and shows only in that unit's journal. The
   [Audit Log](#audit-log) records who started each update and rollback and how it ended, and
   each change of the automatic install.
 - **How to update** elsewhere: the tab names `sudo /opt/unos/deploy/update.sh`
