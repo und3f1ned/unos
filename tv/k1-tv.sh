@@ -34,8 +34,13 @@ while :; do
   else
     cog --platform=drm --user-agent="$UA" --enable-mediasource=true --enable-encrypted-media=false \
       --media-playback-requires-user-gesture=false --enable-webgl=true \
-      --enable-write-console-messages-to-stdout=true --web-extensions-dir=/usr/local/lib/k1-tv/ext "$MENU" &
+      --enable-write-console-messages-to-stdout=true --web-extensions-dir=/usr/local/lib/k1-tv/ext \
+      --webprocess-failure=exit "$MENU" &
   fi
   wait $!
   sleep 1
+  # The page's process can outlive a Cog that crashed, and holds the display while it does (the DRM
+  # master, by the descriptor it got from a Cog without cog-drm-buffers.patch) and the sound card:
+  # the next Cog would draw nothing (ADR-0518).
+  pkill -KILL -x WPEWebProcess && sleep 1
 done

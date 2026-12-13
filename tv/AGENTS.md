@@ -15,9 +15,11 @@ This folder is the build context of the three images, flat, as the hosts' build 
 - Image recipes. `Dockerfile` is the BPI-F3's (K1): Debian 13 with Bianbu 2.3.5's VPU plugin,
   MPP and PowerVR userspace, which `collect-bianbu.sh` and `pick-deps.sh` copy out of Bianbu.
   `Dockerfile.rk3588` is the BPI-W3's (RK3588): Rockchip MPP, gstreamer-rockchip and libmali,
-  each pinned by its commit, and Cog's DRM platform rebuilt with `cog-drm-rk3588.patch`.
+  each pinned by its commit, and Cog's DRM platform rebuilt with `cog-drm-rk3588.patch` and
+  `cog-drm-buffers.patch` (ADR-0518).
   `Dockerfile.x86` is the PC's (Intel graphics): VA-API on Intel's media driver, no AV1 decoder,
-  and Cog's DRM platform rebuilt with `cog-drm-rk3588.patch` and `cog-drm-x86-cursor.patch`
+  and Cog's DRM platform rebuilt with `cog-drm-rk3588.patch`, `cog-drm-x86-cursor.patch` and
+  `cog-drm-buffers.patch`
   (ADR-0513). The three final stages copy the same kiosk files, and the base images are pinned
   by tag and digest (ADR-0305). None takes a build argument.
 - In the container:
@@ -30,7 +32,8 @@ This folder is the build context of the three images, flat, as the hosts' build 
     `yt-noads.js` (no ads, SponsorBlock) and `yt-keys.js` (the remote's keys, and the answers to
     YouTube's capability queries that let it serve more than 1080p30, and no HDR, ADR-0513);
   - `k1audiosink.c`, alsasink with the sound's delay (100 ms, `/data/audio-delay-ms`) and the
-    remote's volume;
+    remote's volume, on an element without GstStreamVolume, which playbin would set to the page's
+    volume (ADR-0518);
   - `k1-media.py` and `www/`, the menu, the video list and the player, on 127.0.0.1:8090: it
     serves only the videos it lists, nothing hidden and nothing a link leads out of the pools,
     and answers only its own Host (ADR-0511). Under its network entry it lists the hosts of the LAN
@@ -59,7 +62,7 @@ This folder is the build context of the three images, flat, as the hosts' build 
   - `pc/72-k1-tv-pc-wakeup.rules /etc/udev/rules.d/72-k1-tv-pc-wakeup.rules`: the remote and the
     USB controllers wake it;
   - `pc/k1-tv-reboot-wake /usr/lib/systemd/system-sleep/k1-tv-reboot-wake` (mode 0755): the RTC
-    wakes it for a scheduled reboot;
+    wakes it for a reboot that an update needs, which a suspend would drop (ADR-0519);
   - `pc/20auto-upgrades /etc/apt/apt.conf.d/20auto-upgrades` and
     `pc/52k1-tv-unattended-upgrades /etc/apt/apt.conf.d/52k1-tv-unattended-upgrades`: Ubuntu's
     updates every day, a reboot at 04:00 when one needs it;

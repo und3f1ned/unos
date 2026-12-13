@@ -7,7 +7,11 @@
  * A negative delay plays the sound earlier. WebKit sets ts-offset on its audio sink
  * too: that is added to the delay.
  * Before alsasink, the remote's volume: /tmp/k1-tv/volume ("level muted", the level 0 to
- * 100, from k1-keys.py) is followed as it changes, on a cubic scale. */
+ * 100, from k1-keys.py) is followed as it changes, on a cubic scale. It is an audioamplify and
+ * not a volume element: playbin takes an element with GstStreamVolume in its audio sink as its
+ * own volume, so the page's video.volume, 1 at first, would replace the remote's level. The
+ * page's volume is playbin's own, before this sink, and the two multiply
+ * (ADR-0518). */
 #include <gio/gio.h>
 #include <gst/gst.h>
 #include <stdio.h>
@@ -19,7 +23,7 @@
 
 typedef struct {
     GstBin parent;
-    GstElement *sink, *volume;
+    GstElement *sink, *gain;
     GFileMonitor *monitor;
     gint64 delay;           /* ns */
     gint64 ts_offset;       /* ns, WebKit's */
@@ -78,7 +82,7 @@ read_volume (K1AudioSink *self)
     }
     level = CLAMP (level, 0, 100);
     v = level / 100.0;
-    g_object_set (self->volume, "volume", v * v * v, "mute", muted != 0, NULL);
+    g_object_set (self->gain, "amplification", muted ? 0.0 : v * v * v, NULL);
     g_printerr ("k1audiosink: volume %d%%%s\n", level, muted ? ", muted" : "");
 }
 
@@ -105,22 +109,22 @@ static void
 k1_audio_sink_init (K1AudioSink *self)
 {
     GstElement *sink = gst_element_factory_make ("alsasink", NULL);
-    GstElement *volume = gst_element_factory_make ("volume", NULL);
+    GstElement *gain = gst_element_factory_make ("audioamplify", NULL);
     GFile *dir = g_file_new_for_path (VOLUME_DIR);
     GstPad *target, *ghost;
     gint64 ms = delay_ms ();
 
-    if (!sink || !volume) {
-        g_printerr ("k1audiosink: no alsasink or volume\n");
+    if (!sink || !gain) {
+        g_printerr ("k1audiosink: no alsasink or audioamplify\n");
         if (sink)
             gst_object_unref (gst_object_ref_sink (sink));
-        if (volume)
-            gst_object_unref (gst_object_ref_sink (volume));
+        if (gain)
+            gst_object_unref (gst_object_ref_sink (gain));
         g_object_unref (dir);
         return;
     }
     self->sink = sink;
-    self->volume = volume;
+    self->gain = gain;
     self->delay = ms * GST_MSECOND;
     g_object_set (sink, "ts-offset", self->delay, NULL);
     g_signal_connect (sink, "notify::ts-offset", G_CALLBACK (inner_offset_changed), self);
@@ -131,9 +135,9 @@ k1_audio_sink_init (K1AudioSink *self)
         g_signal_connect (self->monitor, "changed", G_CALLBACK (volume_changed), self);
     else
         g_printerr ("k1audiosink: cannot follow " VOLUME_DIR "/" VOLUME_NAME "\n");
-    gst_bin_add_many (GST_BIN (self), volume, sink, NULL);
-    gst_element_link (volume, sink);
-    target = gst_element_get_static_pad (volume, "sink");
+    gst_bin_add_many (GST_BIN (self), gain, sink, NULL);
+    gst_element_link (gain, sink);
+    target = gst_element_get_static_pad (gain, "sink");
     ghost = gst_ghost_pad_new_from_template ("sink", target,
         gst_element_class_get_pad_template (GST_ELEMENT_GET_CLASS (self), "sink"));
     gst_object_unref (target);

@@ -1,16 +1,19 @@
 #!/bin/sh
-# k1-tv on a PC: a reboot that is scheduled (unattended-upgrades' at 04:00, for a new kernel)
-# happens on time even while the PC sleeps: the RTC wakes it two minutes before. Without one, or
-# with one already past, no alarm is left. After it, k1-tv's sleep timer (K1_TV_IDLE_SLEEP) puts the
-# PC to sleep again. Installed as /usr/lib/systemd/system-sleep/k1-tv-reboot-wake.
-[ "$1" = pre ] || exit 0
-# No alarm of a reboot that was cancelled since an earlier suspend
-echo 0 > /sys/class/rtc/rtc0/wakealarm
-f=/run/systemd/shutdown/scheduled
-[ -r "$f" ] || exit 0
-usec=$(sed -n 's/^USEC=//p' "$f")
-[ -n "$usec" ] || exit 0
-t=$((usec / 1000000 - 120))
-[ "$t" -gt "$(date +%s)" ] || exit 0
-echo "$t" > /sys/class/rtc/rtc0/wakealarm
-echo "k1-tv: the RTC wakes the PC at $(date -d "@$t") for the scheduled reboot"
+# k1-tv on a PC: a reboot that Ubuntu's updates need (unattended-upgrades schedules it for 04:00)
+# happens even when the PC sleeps. logind drops a scheduled reboot when systemctl suspend asks for
+# a suspend, before this hook runs, so that what counts here is /run/reboot-required: the RTC wakes
+# the PC at the next 03:58, and after each wake the reboot is scheduled anew (ADR-0519). Near it,
+# k1-tv's sleep timer holds off (ADR-0513).
+# Installed as /usr/lib/systemd/system-sleep/k1-tv-reboot-wake.
+case $1 in
+  pre)
+    # No alarm left from an earlier suspend
+    echo 0 > /sys/class/rtc/rtc0/wakealarm
+    [ -e /run/reboot-required ] || exit 0
+    t=$(date -d 03:58 +%s)
+    [ "$t" -gt $(($(date +%s) + 60)) ] || t=$(date -d 'tomorrow 03:58' +%s)
+    echo "$t" > /sys/class/rtc/rtc0/wakealarm
+    echo "k1-tv: the RTC wakes the PC at $(date -d "@$t") for a reboot that updates need"
+    ;;
+  post) [ ! -e /run/reboot-required ] || shutdown -r 04:00 2>/dev/null ;;
+esac

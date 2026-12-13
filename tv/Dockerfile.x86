@@ -26,7 +26,9 @@ RUN pc=$(pkg-config --list-all | awk '/^wpe-web-process-extension-2/ {print $1; 
 # other HDMI connectors have no modes while nothing is plugged into them (a NULL modes: the crash
 # with COG_PLATFORM_DRM_CURSOR, the air mouse); and with cog-drm-x86-cursor.patch: i915's cursor
 # planes take only 64, 128 or 256 pixels square, any other size EINVAL ("Failed to initialize
-# cursor").
+# cursor"); and with cog-drm-buffers.patch: Cog no longer crashes when the GPU driver drops a spare
+# frame buffer, some minutes into a video, and WebKit's processes no longer hold the display
+# (ADR-0518).
 FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS cog
 ARG DEBIAN_FRONTEND=noninteractive
 ARG COG_COMMIT=c4625676a21308e7c82175f1ce9a6c8849f22800
@@ -35,10 +37,11 @@ RUN apt-get update \
       libwpewebkit-2.0-dev libwpe-1.0-dev libwpebackend-fdo-1.0-dev libsoup-3.0-dev libglib2.0-dev \
       libepoxy-dev libdrm-dev libgbm-dev libinput-dev libudev-dev libegl-dev libwayland-dev \
  && rm -rf /var/lib/apt/lists/*
-COPY cog-drm-rk3588.patch cog-drm-x86-cursor.patch /src/
+COPY cog-drm-rk3588.patch cog-drm-x86-cursor.patch cog-drm-buffers.patch /src/
 RUN git init -q /src/cog && cd /src/cog \
  && git fetch -q --depth 1 https://github.com/Igalia/cog "$COG_COMMIT" && git checkout -q FETCH_HEAD \
  && git apply /src/cog-drm-rk3588.patch && git apply /src/cog-drm-x86-cursor.patch \
+ && git apply /src/cog-drm-buffers.patch \
  && meson setup build -Dplatforms=drm -Dprograms=false -Dmanpages=false \
  && ninja -C build platform/drm/libcogplatform-drm.so
 

@@ -2086,6 +2086,11 @@ manager, encrypted backup uploads, health checks, CI checks).
   installed once, under its id, and a request with `name` answers 422.
 
 ### Fixed
+- **The kiosk's sound jumping to its maximum** (ADR-0518): YouTube's own volume, full at the first video,
+  no longer replaces the level set with the remote.
+- **The kiosk's black screen in YouTube** (ADR-0518): on the PC, Cog no longer crashes when the GPU's
+  driver drops a spare frame buffer, and after a crash the menu comes back by itself.
+- The kitchen PC slept through the 04:00 reboot that its updates need (ADR-0519): the PC wakes for it now.
 - **The kitchen PC's freezes** (ADR-0516): the HDMI kiosk's PC froze whole until its plug was pulled.
   The cause is not proven, so both suspects are off, the CPU's deep idle states and the Wi-Fi card's
   power saving, and the board's hardware watchdog is to reset a PC that freezes. It now sleeps after 10
