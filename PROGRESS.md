@@ -6,11 +6,14 @@ significant step. Features and their state live in `feature-list.json`, decision
 
 ## Now
 
+- On 2026-12-13 (Log): the kiosk's loudness jumps and black screens in YouTube,
+  `device.kiosk-youtube-faults` with ADR-0518, and the kitchen PC's missed reboots, ADR-0519. All of it is
+  installed on the PC; both boards have the loudness jumps until their images are built again (step 22).
 - On 2026-12-12 (Log): v0.1.5 is released from `main` ec3294ec. Both boards were powered off on
   2026-12-04 and still hold v0.1.4: `update.sh`, or System > Updates, brings them v0.1.5.
 - On 2026-12-12 (Log): the kitchen PC's freezes, `device.kiosk-pc-freezes` with ADR-0516: the
   suspects are off, and the board's watchdog is to reset a frozen PC. It is installed there; two weeks
-  without a freeze, and a wake by the remote, are still to be seen.
+  without a freeze are still to be seen.
 - On 2026-12-04 (Log): the kiosk's video menu lists the LAN's SMB shares that open as guest,
   `device.kiosk-shares` with ADR-0512, found by unicast mDNS and by a scan of port 445, and the
   kitchen PC's kiosk came into `tv/`, `device.kiosk-pc` with ADR-0513, through the branch
@@ -880,12 +883,40 @@ Open owner actions:
     GB on the eMMC).
 22. The kiosk from `tv/` on each host, then the steps of its entries on the display and a reboot
     check (ADR-0018): on the BPI-F3 and the BPI-W3 the host script and the image
-    (`device.hdmi-kiosk`, `device.kiosk-shares`); on the kitchen PC the image from
-    `Dockerfile.x86`, the host script and the files of `tv/pc/` (`device.kiosk-pc`). For step 1
+    (`device.hdmi-kiosk`, `device.kiosk-shares`, `device.kiosk-youtube-faults`). Done on the
+    kitchen PC on 2026-12-13 (Log), but for the checks its entries name as missing. For step 1
     of `device.kiosk-shares`, a UNOS board with a guest share, if the owner wants one listed:
     the BPI-F3 serves none and refuses the guest (ADR-0339).
 
 ## Log
+
+### 2026-12-13: The kiosk's loudness jumps and black screens, and the PC's missed reboots (device.kiosk-youtube-faults, device.kiosk-pc, ADR-0518, ADR-0519)
+
+- The owner reported that the kitchen PC's sound jumped to its maximum, mostly at the first video after a
+  wake, until the volume key was pressed, and that YouTube had stopped on a black screen until Home.
+- The volume: playbin took the sink's `volume` element as its own and wrote the page's volume over the
+  remote's level. Reproduced on a bench with GStreamer alone, then on the PC with YouTube.
+- The black screen: Cog crashed at 11:53 and 12:34 (Moscow time), when Mesa dropped a spare frame
+  buffer, and WebKit's page process kept the display from the next Cog. Both reproduced on the PC.
+- Found on the way: the PC did not wake for a scheduled reboot, and the remote had to wake it. logind
+  drops the reboot at the sleep timer's suspend, before the hook can read it, so no alarm was set.
+- Installed on the PC with the owner's temporary sudo, removed since: the new image (89fb322eafe5; the
+  old one stays as `k1/cog:2026-12-04`), the host script and the files of `tv/pc/` as they are here, but
+  for comments and its own `k1-tv-local.conf`. The files replaced are in `/var/backups/k1-tv-2026-12-13`.
+  Its SSH, firewall and sudo settings are as they were.
+- Checked there: ADR-0518 and ADR-0519, Consequences, and a reboot (ADR-0018): no failed unit, the menu
+  up, the watchdog on. Not checked: the sound by ear, and a reboot at 04:00 for a real update.
+- The image for the BPI-W3 was built up to its stage of Cog, on an arm64 Mac; neither board was touched.
+- `supervisor/tests/test_tv_kiosk.py`: the sink's elements, the loop and the hook, eight new cases that failed
+  first, and the new patch in the lists of patches.
+- `make check`: lint and the backend tests passed but for two of `test_request_limits.py`, and the web
+  UI's part did not run: the packages on this Mac are older than the lock files of `main`.
+- A review in a fresh context (ADR-0017) found no fault in the main claims; from it, the texts on what the
+  patch does on each board and on when logind drops a reboot, and the test that the hook clears the old
+  alarm first. Left, with the reason: Cog destroys its GBM device twice as it exits, which is upstream's,
+  was so before and has not crashed here; a suspend by hand between 03:57 and 03:58 may miss that night's
+  reboot, and the next night has it; ADR-0519 changes one rule of ADR-0513 without superseding the whole,
+  as ADR-0516 did.
 
 ### 2026-12-12: v0.1.5 released (deploy.release-images)
 

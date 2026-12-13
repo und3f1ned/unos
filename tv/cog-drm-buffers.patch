@@ -1,0 +1,160 @@
+diff --git a/platform/drm/cog-drm-modeset-renderer.c b/platform/drm/cog-drm-modeset-renderer.c
+index c1c91c2..c58c656 100644
+--- a/platform/drm/cog-drm-modeset-renderer.c
++++ b/platform/drm/cog-drm-modeset-renderer.c
+@@ -67,10 +67,16 @@ drm_event_source_new(int fd)
+     return &self->base;
+ }
+ 
++typedef struct _CogDrmModesetRenderer CogDrmModesetRenderer;
++
+ struct buffer_object {
+     struct wl_list     link;
+     struct wl_listener destroy_listener;
+ 
++    /* Not in the resource's user data, which is its implementation's: WPEBackend-fdo's
++     * linux-dmabuf reads it when the buffer is destroyed, and crashes on another's. */
++    CogDrmModesetRenderer *renderer;
++
+     uint32_t            fb_id;
+     struct gbm_bo      *bo;
+     struct wl_resource *buffer_resource;
+@@ -82,10 +88,16 @@ struct buffer_object {
+ };
+ 
+ typedef struct {
++    CogDrmModesetRenderer *renderer;
++    struct buffer_object  *buffer;
++} FlipHandlerData;
++
++struct _CogDrmModesetRenderer {
+     CogDrmRenderer base;
+ 
+     GSource *drm_source;
+ 
++    FlipHandlerData      *pending_flip; /* until its event, or NULL */
+     struct buffer_object *committed_buffer;
+     struct wl_list        buffer_list; /* buffer_object::link */
+ 
+@@ -104,7 +116,7 @@ typedef struct {
+         drmModeObjectProperties *props;
+         drmModePropertyRes     **props_info;
+     } connector_props, crtc_props, plane_props;
+-} CogDrmModesetRenderer;
++};
+ 
+ static inline int
+ get_drm_fd(CogDrmModesetRenderer *self)
+@@ -137,14 +149,15 @@ static void
+ destroy_buffer_notify(struct wl_listener *listener, void *data)
+ {
+     struct buffer_object  *buffer = wl_container_of(listener, buffer, destroy_listener);
+-    CogDrmModesetRenderer *renderer = wl_resource_get_user_data(buffer->buffer_resource);
++    CogDrmModesetRenderer *renderer = buffer->renderer;
+ 
+     if (renderer->committed_buffer == buffer)
+         renderer->committed_buffer = NULL;
++    if (renderer->pending_flip && renderer->pending_flip->buffer == buffer)
++        renderer->pending_flip->buffer = NULL;
+ 
+     wl_list_remove(&buffer->link);
+ 
+-    wl_resource_set_user_data(buffer->buffer_resource, NULL);
+     destroy_buffer(renderer, buffer);
+ }
+ 
+@@ -216,8 +229,8 @@ drm_create_buffer_for_bo(CogDrmModesetRenderer *self,
+     wl_list_insert(&self->buffer_list, &buffer->link);
+     buffer->destroy_listener.notify = destroy_buffer_notify;
+     wl_resource_add_destroy_listener(buffer_resource, &buffer->destroy_listener);
+-    wl_resource_set_user_data(buffer_resource, self);
+ 
++    buffer->renderer = self;
+     buffer->fb_id = fb_id;
+     buffer->bo = bo;
+     buffer->buffer_resource = buffer_resource;
+@@ -271,8 +284,8 @@ drm_create_buffer_for_shm_buffer(CogDrmModesetRenderer *self,
+     wl_list_insert(&self->buffer_list, &buffer->link);
+     buffer->destroy_listener.notify = destroy_buffer_notify;
+     wl_resource_add_destroy_listener(buffer_resource, &buffer->destroy_listener);
+-    wl_resource_set_user_data(buffer_resource, self);
+ 
++    buffer->renderer = self;
+     buffer->fb_id = fb_id;
+     buffer->bo = bo;
+     buffer->buffer_resource = buffer_resource;
+@@ -316,11 +329,6 @@ drm_copy_shm_buffer_into_bo(struct wl_shm_buffer *shm_buffer, struct gbm_bo *bo)
+     gbm_bo_unmap(bo, map_data);
+ }
+ 
+-typedef struct {
+-    CogDrmModesetRenderer *renderer;
+-    struct buffer_object  *buffer;
+-} FlipHandlerData;
+-
+ static int
+ drm_commit_buffer_nonatomic(CogDrmModesetRenderer *self, struct buffer_object *buffer)
+ {
+@@ -336,7 +344,12 @@ drm_commit_buffer_nonatomic(CogDrmModesetRenderer *self, struct buffer_object *b
+     FlipHandlerData *data = g_slice_new(FlipHandlerData);
+     *data = (FlipHandlerData){self, buffer};
+ 
+-    return drmModePageFlip(get_drm_fd(self), self->crtc_id, buffer->fb_id, DRM_MODE_PAGE_FLIP_EVENT, data);
++    int ret = drmModePageFlip(get_drm_fd(self), self->crtc_id, buffer->fb_id, DRM_MODE_PAGE_FLIP_EVENT, data);
++    if (ret)
++        g_slice_free(FlipHandlerData, data);
++    else
++        self->pending_flip = data;
++    return ret;
+ }
+ 
+ static int
+@@ -432,10 +445,12 @@ drm_commit_buffer_atomic(CogDrmModesetRenderer *self, struct buffer_object *buff
+ 
+     ret = drmModeAtomicCommit(get_drm_fd(self), req, flags, data);
+     if (ret) {
++        g_slice_free(FlipHandlerData, data);
+         drmModeAtomicFree(req);
+         return -1;
+     }
+ 
++    self->pending_flip = data;
+     drmModeAtomicFree(req);
+     return 0;
+ }
+@@ -552,7 +567,9 @@ static void
+ drm_page_flip_handler(int fd, unsigned int frame, unsigned int sec, unsigned int usec, void *data)
+ {
+     CogDrmModesetRenderer *self = ((FlipHandlerData *) data)->renderer;
+-    struct buffer_object  *buffer = ((FlipHandlerData *) data)->buffer;
++    struct buffer_object  *buffer = ((FlipHandlerData *) data)->buffer; /* NULL: destroyed since */
++    if (self->pending_flip == data)
++        self->pending_flip = NULL;
+     g_slice_free(FlipHandlerData, data);
+ 
+     if (self->committed_buffer) {
+@@ -593,6 +610,9 @@ cog_drm_modeset_renderer_destroy(CogDrmRenderer *renderer)
+     wl_list_for_each_safe(buffer, tmp, &self->buffer_list, link) {
+         wl_list_remove(&buffer->link);
+         wl_list_remove(&buffer->destroy_listener.link);
++        /* Nothing to release: the exportable went with the web view, before the renderer. */
++        buffer->export.resource = NULL;
++        buffer->export.shm_buffer = NULL;
+         destroy_buffer(self, buffer);
+     }
+     wl_list_init(&self->buffer_list);
+diff --git a/platform/drm/cog-platform-drm.c b/platform/drm/cog-platform-drm.c
+index b9f28a8..f9b22d7 100644
+--- a/platform/drm/cog-platform-drm.c
++++ b/platform/drm/cog-platform-drm.c
+@@ -398,6 +398,10 @@ init_drm(void)
+         if (drm_data.fd < 0)
+             continue;
+ 
++        /* Not for WebKit's processes: one that outlives a crash of Cog would keep the display's
++         * master, and the next Cog could not draw. */
++        fcntl (drm_data.fd, F_SETFD, FD_CLOEXEC);
++
+         drm_data.base_resources = drmModeGetResources (drm_data.fd);
+         if (drm_data.base_resources) {
+             g_debug ("init_drm: using device %p, DRM_NODE_PRIMARY %s",

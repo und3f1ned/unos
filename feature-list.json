@@ -6130,12 +6130,13 @@
       "passes": false,
       "adr": [
         "ADR-0513",
+        "ADR-0519",
         "ADR-0510",
         "ADR-0512",
         "ADR-0018",
         "ADR-0211"
       ],
-      "notes": "Set up on 2026-12-03 on the kitchen's mini PC, outside UNOS; its files came into tv/ on 2026-12-04 at the owner's word, with the network shares (device.kiosk-shares). Checked there on 2026-12-03: a boot to multi-user with no failed unit and no console on the TV, VA-API decoding, YouTube 1080p60 VP9 with no dropped frame, sound on the USB adapter, a suspend by the timer (set to 90 s) with a wake by the RTC, a wake by the remote's OK, and a dry run of unattended-upgrades; the network shares played there too (device.kiosk-shares). Changed when the files came in: the drop-in names /srv/k1-tv/videos instead of the kitchen PC's user's Videos folder, and 20auto-upgrades says where it is installed; tests were written after the code (the recipes, the PC branch as text, the sleep timer on a fake clock, the host files, the HDR answers). A review in a fresh context changed, after the PC's checks: a wake told by the clock's jump of more than 10 s, the RTC's alarm cleared at each suspend, and the cursor's framebuffer 64, 128 or 256 pixels square (ADR-0513). passes stays false: not checked yet are YouTube's sign-in, a real 04:00 wake, the idle timer in use (10 minutes since ADR-0516), a wake by the remote's Power (logind may suspend again), and those changes, and the files of tv/ have had no reboot check on the PC (ADR-0018)."
+      "notes": "Set up on 2026-12-03 on the kitchen's mini PC, outside UNOS; its files came into tv/ on 2026-12-04 at the owner's word, with the network shares (device.kiosk-shares). Checked there on 2026-12-03: a boot to multi-user with no failed unit and no console on the TV, VA-API decoding, YouTube 1080p60 VP9 with no dropped frame, sound on the USB adapter, a suspend by the timer (set to 90 s) with a wake by the RTC, a wake by the remote's OK, and a dry run of unattended-upgrades; the network shares played there too (device.kiosk-shares). Changed when the files came in: the drop-in names /srv/k1-tv/videos instead of the kitchen PC's user's Videos folder, and 20auto-upgrades says where it is installed; tests were written after the code (the recipes, the PC branch as text, the sleep timer on a fake clock, the host files, the HDR answers). A review in a fresh context changed, after the PC's checks: a wake told by the clock's jump of more than 10 s, the RTC's alarm cleared at each suspend, and the cursor's framebuffer 64, 128 or 256 pixels square (ADR-0513). Found on 2026-12-13: the PC did not wake for a scheduled reboot, because logind drops the reboot at the sleep timer's suspend, before the hook reads it, so no update had ever rebooted it at 04:00; the hook now goes by /run/reboot-required (ADR-0519). Checked there that day, with the files of tv/ installed as they are here, but for comments: a reboot (ADR-0018), and a sleep, a wake by the RTC and the reboot after it, with the hook's times moved a few minutes ahead. passes stays false: not checked yet are YouTube's sign-in, a reboot at 04:00 that a real update asks for, a wake by the remote's Power (logind may suspend again), and the cursor's framebuffer since the review."
     },
     {
       "id": "device.kiosk-pc-freezes",
@@ -6158,7 +6159,29 @@
         "ADR-0018",
         "ADR-0211"
       ],
-      "notes": "Found and set up on the PC on 2026-12-12 at the owner's request (PROGRESS.md Log), before its files came into tv/pc/. Passed there that day, after a reboot: step 1; step 2, with a program that set the watchdog to 10 s and sent no ping; step 3, with a suspend of 150 s and a wake by the RTC; of step 4 the sleep only. Missing: a wake by the remote with these files, and step 5, from 2026-12-12 on. A reset by the watchdog shows as a journal that ends abruptly, followed by a boot that nobody asked for (journalctl --list-boots). This entry's files on the PC differ from tv/pc/ in comments and in the check of which watchdog it is, which the PC's k1-tv-watchdog lacks until the owner installs it. Not checked either: a reset by the watchdog after a wake."
+      "notes": "Found and set up on the PC on 2026-12-12 at the owner's request (PROGRESS.md Log), before its files came into tv/pc/. Passed there that day, after a reboot: step 1; step 2, with a program that set the watchdog to 10 s and sent no ping; step 3, with a suspend of 150 s and a wake by the RTC; of step 4 the sleep only. Step 4's wake by the remote passed on 2026-12-13. Missing: step 5, from 2026-12-12 on. A reset by the watchdog shows as a journal that ends abruptly, followed by a boot that nobody asked for (journalctl --list-boots). The PC has the files of tv/pc/ as they are here, but for comments, since 2026-12-13, the check of which watchdog it is included; after the reboots of that day the watchdog was on, and on again after a suspend of 24 minutes that the remote ended. Not checked: a reset by the watchdog after a wake."
+    },
+    {
+      "id": "device.kiosk-youtube-faults",
+      "category": "device",
+      "description": "YouTube on the HDMI kiosk keeps the loudness set with the remote, from the first video after a start or a wake on, and does not stop on a black screen that only Home ends",
+      "steps": [
+        "After a start of the kiosk and after a wake, the first video plays at the remote's level, not at full loudness",
+        "A video that sets its own volume while it plays does not change the remote's level, and the remote's mute lasts through it",
+        "Cog does not crash when the GPU's driver drops a spare frame buffer in the middle of a video",
+        "When Cog or the page's process dies all the same, the menu is back on the display within seconds, without a key"
+      ],
+      "verified_by": [
+        "supervisor/tests/test_tv_kiosk.py"
+      ],
+      "passes": false,
+      "adr": [
+        "ADR-0518",
+        "ADR-0510",
+        "ADR-0513",
+        "ADR-0018"
+      ],
+      "notes": "Reported by the owner on 2026-12-13 for the kitchen's PC; both causes reproduced and fixed there that day (ADR-0518, PROGRESS.md Log), with the new image installed and a reboot check. Passed on the PC: step 1 after a start, recorded from a loopback sound card; steps 3 and 4, with the drop and the crash forced. Step 2 passed on a bench of GStreamer alone. Missing: step 1 after a wake and step 2 by ear, on the PC's USB adapter, and both boards, whose images are still to be built again (device.hdmi-kiosk); the BPI-F3 runs Debian's Cog, without the patch, and the BPI-W3 another renderer than the one it mends."
     },
     {
       "id": "storage.nvme-power-cycle-on-k1",

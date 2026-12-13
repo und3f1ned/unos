@@ -560,6 +560,8 @@ and this index, and `make check-fast` runs it.
 | [0512](0512-the-kiosks-video-menu-lists-the-lans-smb-shares-that-open-as-guest.md) | The kiosk's video menu lists the LAN's SMB shares that open as guest | accepted | 2026-12-03 |
 | [0513](0513-the-kiosk-also-runs-on-a-pc-with-intel-graphics-which-suspends-itself-while-nothing-plays.md) | The kiosk also runs on a PC with Intel graphics, from Dockerfile.x86, and the PC suspends itself while nothing plays | accepted | 2026-12-04 |
 | [0516](0516-the-kitchen-pc-keeps-out-of-the-power-states-that-may-freeze-it-and-its-boards-watchdog-resets-it-when-it-does.md) | The kitchen PC keeps out of the power states that may freeze it, and its board's watchdog resets it when it does | accepted | 2026-12-12 |
+| [0518](0518-the-remotes-volume-stays-out-of-playbins-reach-and-a-crash-of-cog-leaves-no-process-holding-the-display.md) | The remote's volume stays out of playbin's reach, and a crash of Cog leaves no process holding the display | accepted | 2026-12-13 |
+| [0519](0519-the-pc-wakes-for-a-reboot-when-ubuntu-wants-one-not-when-one-is-scheduled.md) | The PC wakes for a reboot when Ubuntu wants one, not when one is scheduled | accepted | 2026-12-13 |
 
 ## Testing
 

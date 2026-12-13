@@ -19,6 +19,9 @@
 - The three image recipes build from the same files and install the same SMB client, every file
   they copy is in tv/, and every source they fetch is pinned by its full commit (the base images'
   digests are test_deploy_scripts.py's, ADR-0305).
+- k1-tv.sh's loop runs in a shell whose cog and pkill only write down their calls.
+- k1audiosink.c is read as text: the remote's level is on an element that playbin does not take
+  for the page's volume.
 - yt-keys.js's answers to YouTube's capability queries, HDR's refused, run with node, in a stand-in
   of the page's window: without node the tests skip.
 
@@ -1347,6 +1350,40 @@ def test_the_pcs_watchdog_is_on_from_the_boot_and_off_during_a_suspend(tmp_path,
     assert (done.returncode == 0) == ok, done.stderr
 
 
+@pytest.mark.parametrize("argument, required, now, alarms, did", [
+    # 03:58 is at 50000 today. logind has dropped the scheduled reboot by the time the hook runs, so
+    # what counts is that Ubuntu wants one: the RTC's alarm for the next 03:58, after the old one is
+    # cleared (an RTC refuses a second alarm)...
+    ("pre", True, 40000, ["0", "50000"], []),
+    ("pre", True, 60000, ["0", "136400"], []),
+    ("pre", True, 49990, ["0", "136400"], []),  # too near: the PC may not be asleep yet when it rings
+    # ...and the reboot scheduled anew after each wake
+    ("post", True, 50002, [], ["shutdown -r 04:00"]),
+    # no reboot wanted: no alarm left from before, and none scheduled
+    ("pre", False, 40000, ["0"], []),
+    ("post", False, 50002, [], []),
+])
+def test_a_reboot_that_updates_need_happens_at_four_though_a_suspend_drops_it(tmp_path, argument, required, now, alarms, did):
+    flag, rtc, calls = tmp_path / "reboot-required", tmp_path / "wakealarm", tmp_path / "calls"
+    if required:
+        flag.touch()
+    rtc.touch()
+    calls.touch()
+    hook = (TV / "pc" / "k1-tv-reboot-wake").read_text()
+    assert "/run/reboot-required" in hook and "/sys/class/rtc/rtc0/wakealarm" in hook
+    script = (f'shutdown() {{ echo "shutdown $*" >> "{calls}"; }}\n'
+              f'date() {{ case "$*" in "+%s") echo {now} ;; "-d 03:58 +%s") echo 50000 ;;\n'
+              '  "-d tomorrow 03:58 +%s") echo 136400 ;; "-d @"*) echo "some day" ;; *) return 1 ;; esac; }\n'
+              + hook.replace("/run/reboot-required", str(flag)).replace("> /sys/class/rtc/rtc0/wakealarm", f">> {rtc}"))
+
+    done = subprocess.run(["sh", "-c", script, "k1-tv-reboot-wake", argument, "suspend"], capture_output=True, text=True, timeout=60)
+
+    assert done.returncode == 0 and not done.stderr, done.stderr
+    assert rtc.read_text().split() == alarms
+    assert calls.read_text().splitlines() == did
+    assert 'Automatic-Reboot-Time "04:00"' in (TV / "pc" / "52k1-tv-unattended-upgrades").read_text()
+
+
 def test_the_pcs_watchdog_starts_at_the_boot_and_a_panic_restarts_the_pc():
     unit = (TV / "pc" / "k1-tv-watchdog.service").read_text().splitlines()
     sysctl = (TV / "pc" / "90-k1-tv-panic.conf").read_text().splitlines()
@@ -1429,9 +1466,11 @@ COG = ("https://github.com/Igalia/cog", "COG_COMMIT")
 @pytest.mark.parametrize("name, pinned, fetched, patches", [
     ("Dockerfile.rk3588", {"MPP_COMMIT", "GST_RK_COMMIT", "LIBMALI_COMMIT", "COG_COMMIT"},
      [COG, ("https://github.com/nyanmisaka/rk-mirrors", "GST_RK_COMMIT"), ("https://github.com/rockchip-linux/mpp", "MPP_COMMIT")],
-     ["cog-drm-rk3588.patch"]),
-    # the PC's Cog: the RK3588's patch for connectors without modes, and i915's cursor size
-    ("Dockerfile.x86", {"COG_COMMIT"}, [COG], ["cog-drm-rk3588.patch", "cog-drm-x86-cursor.patch"]),
+     ["cog-drm-rk3588.patch", "cog-drm-buffers.patch"]),
+    # the PC's Cog: the RK3588's patch for connectors without modes, i915's cursor size, and the
+    # frames' buffers
+    ("Dockerfile.x86", {"COG_COMMIT"}, [COG],
+     ["cog-drm-rk3588.patch", "cog-drm-x86-cursor.patch", "cog-drm-buffers.patch"]),
 ])
 def test_every_fetched_source_is_pinned_by_its_full_commit(name, pinned, fetched, patches):
     text = (TV / name).read_text()
@@ -1446,12 +1485,12 @@ def test_every_fetched_source_is_pinned_by_its_full_commit(name, pinned, fetched
     for patch in patches:  # the DRM platform only, the one library rebuilt from Cog's tree
         touched = re.findall(r"^diff --git a/(\S+) b/", (TV / patch).read_text(), re.M)
         assert touched and all(path.startswith("platform/drm/") for path in touched), patch
-    # both patches are made against the same commit of Cog: the RK3588's
+    # the patches are made against the same commit of Cog: the RK3588's
     assert pins["COG_COMMIT"] == dict(re.findall(r"^ARG (COG_COMMIT)=(\S+)$", (TV / "Dockerfile.rk3588").read_text(), re.M))[
         "COG_COMMIT"]
 
 
-@pytest.mark.parametrize("patch", ["cog-drm-rk3588.patch", "cog-drm-x86-cursor.patch"])
+@pytest.mark.parametrize("patch", ["cog-drm-rk3588.patch", "cog-drm-x86-cursor.patch", "cog-drm-buffers.patch"])
 def test_each_patch_of_cog_applies_to_the_lines_it_names(tmp_path, patch):
     # git apply against a stand-in of the files it changes, with its old lines where its hunks put
     # them: a hunk whose counts or lines do not add up fails the image's build only on its host.
@@ -1498,6 +1537,44 @@ def test_each_edit_of_a_fetched_file_is_checked_in_the_same_step(name, edited):
             assert len(checks) == 1, (name, command)
             found[command[-1]] = "!" if checks[0][0] == "!" else ""
     assert found == edited
+
+
+# k1-tv.sh, the container's loop
+
+def test_the_loop_ends_a_page_process_that_outlived_cog_before_it_starts_the_next(tmp_path):
+    # A page's process that outlives a Cog that crashed holds the sound card, and once held the
+    # display, so the next Cog drew nothing (ADR-0518). And a Cog whose page's process died ends
+    # too, or the screen would keep WebKit's error page.
+    bin_, calls = tmp_path / "bin", tmp_path / "calls"
+    bin_.mkdir()
+    for name, body in {"cog": f'echo "cog $*" >> "{calls}"',
+                       # the second time, the container stops
+                       "pkill": f'echo "pkill $*" >> "{calls}"; [ "$(grep -c pkill "{calls}")" -lt 2 ] || kill -TERM $PPID',
+                       "python3": "exit 0", "sleep": "exit 0"}.items():
+        (bin_ / name).write_text(f"#!/bin/sh\n{body}\n")
+        (bin_ / name).chmod(0o755)
+    loop = (TV / "k1-tv.sh").read_text().replace("/tmp/k1-tv", str(tmp_path / "run")).replace("=/data/", f"={tmp_path}/data/")
+
+    # kill 0 of the script's trap ends its process group: one of its own
+    subprocess.run(["sh", "-c", loop], env={"PATH": f"{bin_}:{os.environ['PATH']}"}, capture_output=True,
+                   timeout=60, start_new_session=True)
+
+    did = calls.read_text().splitlines()
+    assert [call.split()[0] for call in did] == ["cog", "pkill", "cog", "pkill"]
+    assert did[1] == "pkill -KILL -x WPEWebProcess"
+    assert "--webprocess-failure=exit" in did[0].split() and did[0].endswith(" http://127.0.0.1:8090/")
+
+
+# k1audiosink.c, the audio sink of WebKit's player
+
+def test_the_pages_volume_leaves_the_remotes_level_alone():
+    # playbin takes an element with GstStreamVolume in its audio sink (volume, pulsesink...) as its
+    # own volume, and sets it to the page's video.volume: full loudness at the first video, whatever
+    # the remote's level. alsasink and audioamplify have no such interface.
+    source = re.sub(r"/\*.*?\*/", "", (TV / "k1audiosink.c").read_text(), flags=re.DOTALL)
+    made = re.findall(r'gst_element_factory_make(?:_full)?\s*\(\s*([^,)]+)', source)
+    assert sorted(made) == ['"alsasink"', '"audioamplify"']
+    assert re.search(r'g_object_set \(self->gain, "amplification", muted \? 0\.0 : v \* v \* v, NULL\);', source)
 
 
 # yt-keys.js, with node
