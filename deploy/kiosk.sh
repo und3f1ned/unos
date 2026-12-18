@@ -4,8 +4,9 @@
 #
 #   sudo kiosk.sh apply    build the kiosk image from tv/ of the checked-out
 #                          commit and install the host pieces that changed
-#   sudo kiosk.sh update   on a host without UNOS (the kitchen PC): move this
-#                          checkout to the newest release, then apply it
+#   sudo kiosk.sh update   on a host without UNOS (the kitchen PC, the Raspberry
+#                          Pi 400): move this checkout to the newest release,
+#                          then apply it
 #
 # deploy/update.sh runs `apply` last, in a systemd unit of its own
 # (unos-kiosk-<time>). The image is built beside the running one, which plays
@@ -77,9 +78,20 @@ recipe() {
         echo Dockerfile.rk3588
     elif compgen -G "$HOST/dev/dri/by-path/pci-*-card" > /dev/null; then
         echo Dockerfile.x86
+    elif compgen -G "$HOST/dev/dri/by-path/platform-*v3d-render" > /dev/null; then
+        echo Dockerfile.bcm2711
     else
         echo Dockerfile
     fi
+}
+
+# The folder in tv/ of the host's own files, on a host that is no board of
+# UNOS: the PC's (ADR-0513) and the Raspberry Pi's (ADR-0521).
+own_files() {
+    case $RECIPE in
+        Dockerfile.x86) echo pc ;;
+        Dockerfile.bcm2711) echo pi ;;
+    esac
 }
 
 # The host pieces: the file in tv/, its mode and where it is installed. A PC's
@@ -113,8 +125,8 @@ disk_of() { df -P "$1" | awk 'NR == 2 { print $1 }'; }
 build() {
     # A board's system disk is a chip that wears with every write (ADR-0214).
     # Its Docker is on the pool, but for one that runs from its SD standby
-    # (ADR-0486).
-    if [ "$RECIPE" != Dockerfile.x86 ] && builds_on_system_disk; then
+    # (ADR-0486). A PC and a Raspberry Pi have no pool: their one disk.
+    if [ -z "$(own_files)" ] && builds_on_system_disk; then
         fail "Docker keeps its images on the system disk here, where no image is built (ADR-0520). The old kiosk stays."
     fi
     log "building $IMAGE from $RECIPE (the kiosk runs on meanwhile)"
@@ -227,16 +239,17 @@ finish() {
     exit "$status"
 }
 
-# A PC's own files (tv/pc/) change its boot, power and updates, and are
-# installed by hand (ADR-0513, ADR-0516): those that differ are named. Each
-# says in its text where it is installed.
-name_pc_files() {
-    [ "$RECIPE" = Dockerfile.x86 ] || return 0
-    local file path
-    for file in "$WORK"/tv/pc/*; do
+# The own files of a PC (tv/pc/) or a Raspberry Pi (tv/pi/) change its boot,
+# power and updates, and are installed by hand (ADR-0513, ADR-0516, ADR-0521):
+# those that differ are named. Each says in its text where it is installed.
+name_own_files() {
+    local own file path
+    own=$(own_files)
+    [ -n "$own" ] || return 0
+    for file in "$WORK/tv/$own"/*; do
         path=$(sed -n 's/.*Installed as \(\/[^ ,]*\).*/\1/p' "$file")
         path=${path%.}
-        cmp -s "$file" "$HOST$path" || log "differs from tv/pc/${file##*/}, install it by hand: $path"
+        cmp -s "$file" "$HOST$path" || log "differs from tv/$own/${file##*/}, install it by hand: $path"
     done
 }
 
@@ -295,7 +308,7 @@ apply() {
 
     if [ "$NEW_IMAGE" = "$OLD_IMAGE" ] && [ ${#CHANGED[@]} -eq 0 ] && [ -z "$UNFINISHED" ]; then
         drop_old_images
-        name_pc_files
+        name_own_files
         log "the kiosk of $version is what is installed: nothing to restart"
         return 0
     fi
@@ -329,7 +342,7 @@ apply() {
     CHANGING=""
     docker image rm "$IMAGE:unchecked" > /dev/null
     drop_old_images
-    name_pc_files
+    name_own_files
     log "the kiosk of $version is installed"
 }
 

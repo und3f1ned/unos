@@ -12,18 +12,24 @@
 - k1-tv-host.sh, the host's `/usr/local/sbin/k1-tv`, runs with a fake docker and ip: `start` with
   every argument of its `docker run` checked (the pools read-only with what the player hides
   covered, no port published, no privilege, the device nodes of the K1, the host's LAN), `stop`
-  and the usage; the RK3588's and the PC's branches of `start` are read from the script. `watch`
-  runs on a fake clock, for the PC's sleep timer (ADR-0513).
-- k1-tv.service, the udev rule 72-k1-tv-power.rules and the PC's host files of tv/pc/ are read as
-  text.
-- The three image recipes build from the same files and install the same SMB client, every file
+  and the usage; the RK3588's and the PC's branches of `start` are read from the script, and the
+  Raspberry Pi's runs against a fake of its device nodes and sysfs (ADR-0521). `watch` runs on a
+  fake clock, for the PC's sleep timer (ADR-0513). The perl of `console`, which brings a console
+  with its keyboard off to the front, runs with a spy for its ioctls.
+- k1-tv.service, the udev rule 72-k1-tv-power.rules and the host files of the PC (tv/pc/) and of
+  the Raspberry Pi (tv/pi/) are read as text.
+- The four image recipes build from the same files and install the same SMB client, every file
   they copy is in tv/, and every source they fetch is pinned by its full commit (the base images'
-  digests are test_deploy_scripts.py's, ADR-0305).
-- k1-tv.sh's loop runs in a shell whose cog and pkill only write down their calls.
+  digests are test_deploy_scripts.py's, ADR-0305); the Raspberry Pi's takes Debian's packages
+  alone, and its decoders' ranks and Cog's renderer are read as text.
+- k1-tv.sh's loop runs in a shell whose cog and pkill only write down their calls, its choice of
+  the sound card against a copy of asound.conf, and its choice of Cog's cursor against copies of
+  /proc/bus/input/devices; k1-keys.py's is_rc runs against a fake sysfs.
 - k1audiosink.c is read as text: the remote's level is on an element that playbin does not take
   for the page's volume.
 - yt-keys.js's answers to YouTube's capability queries, HDR's refused, run with node, in a stand-in
   of the page's window: without node the tests skip.
+- test-tools/make-edid.py's EDIDs, for a display that gives none (ADR-0521), are parsed here.
 
 Nothing here runs a container, Cog or the boards' hardware: those are the device's (ADR-0018).
 """
@@ -1146,6 +1152,104 @@ def test_the_container_gives_the_lan_to_the_media_server():
         'python3 /usr/local/bin/k1-media.py --root /media --lan "${K1_TV_LAN:-}" &']
 
 
+@pytest.mark.parametrize("sound, expected", [
+    (None, [("type", "hw"), ("card", "sndhdmi"), ("device", "0"), ("type", "hw"), ("card", "sndhdmi")]),  # the K1's
+    ("rockchiphdmi1", [("type", "hw"), ("card", "rockchiphdmi1"), ("device", "0"), ("type", "hw"),
+                       ("card", "rockchiphdmi1")]),
+    ("PCH,3", [("type", "hw"), ("card", "PCH"), ("device", "3"), ("type", "hw"), ("card", "PCH")]),
+    # a Raspberry Pi's HDMI takes IEC958 subframes only, which alsa-lib's hdmi PCM of the card makes
+    ("vc4hdmi1", [("type", "plug"), ("slave.pcm", '"hdmi:CARD=vc4hdmi1,DEV=0"'), ("type", "hw"),
+                  ("card", "vc4hdmi1")]),
+])
+def test_the_sound_goes_to_the_card_and_device_that_the_host_names(tmp_path, sound, expected):
+    # k1-tv.sh's choice, run against a copy of the image's asound.conf
+    choice = re.search(r'^if \[ -n "\$\{K1_TV_SOUND:-\}" \]; then\n.*?^fi\n', (TV / "k1-tv.sh").read_text(), re.M | re.S)
+    assert choice
+    conf = tmp_path / "asound.conf"
+    shutil.copy(TV / "asound.conf", conf)
+
+    # -i with a suffix: GNU sed's in the image, and BSD sed's here on macOS
+    choice_here = choice.group(0).replace("/etc/asound.conf", str(conf)).replace("sed -i ", "sed -i.orig ")
+    subprocess.run(["sh", "-c", choice_here], check=True, timeout=10,
+                   env={"PATH": os.environ["PATH"], **({"K1_TV_SOUND": sound} if sound else {})})
+
+    text = conf.read_text()
+    assert re.findall(r"^\s*(pcm|ctl)\.!default \{$", text, re.M) == ["pcm", "ctl"]
+    assert re.findall(r"^\s+(type|card|device|slave\.pcm) (\S+)$", text, re.M) == expected
+
+
+_KEYBOARD = """I: Bus=0003 Vendor=04d9 Product=0007 Version=0111
+N: Name="Raspberry Pi Internal Keyboard"
+S: Sysfs=/devices/platform/scb/fd500000.pcie/pci0000:00/0000:00:00.0/0000:01:00.0/usb1/1-1/1-1.4/1-1.4:1.0/0003:04D9:0007.0001/input/input0
+H: Handlers=sysrq kbd leds event0
+B: EV=120013
+B: MSC=10
+B: LED=1f
+"""
+# a Raspberry Pi's HDMI CEC: rc-core, X and Y claimed for a remote's mouse keys
+_CEC = """I: Bus=001e Vendor=0000 Product=0000 Version=0001
+N: Name="vc4-hdmi-0"
+S: Sysfs=/devices/platform/soc/fef00700.hdmi/rc/rc0/input2
+H: Handlers=kbd event2
+B: EV=100017
+B: REL=3
+B: MSC=10
+"""
+_AIR_MOUSE = """I: Bus=0005 Vendor=1d5a Product=c094 Version=0001
+N: Name="Remote Mouse"
+S: Sysfs=/devices/virtual/misc/uhid/0005:1D5A:C094.0002/input/input7
+H: Handlers=mouse0 event7
+B: EV=17
+B: REL=1943
+"""
+_WHEEL_ONLY = """I: Bus=0003 Vendor=046d Product=c52b Version=0111
+N: Name="Wheel"
+S: Sysfs=/devices/pci0000:00/usb1/1-2/input/input9
+B: EV=17
+B: REL=1140
+"""
+
+
+@pytest.mark.parametrize("devices, cursor", [
+    ([_KEYBOARD, _CEC], ""),  # the Pi with its keyboard alone: no cursor
+    ([_KEYBOARD, _CEC, _AIR_MOUSE], "1"),
+    ([_AIR_MOUSE.rstrip("\n")], "1"),  # REL the last line of the file
+    ([_KEYBOARD, _WHEEL_ONLY], ""),
+])
+def test_cogs_cursor_is_on_with_a_mouse_and_an_hdmi_ports_cec_is_no_mouse(tmp_path, devices, cursor):
+    # k1-tv.sh's choice of the cursor, against a copy of /proc/bus/input/devices (ADR-0521)
+    choice = re.search(r"^if awk .*?/proc/bus/input/devices; then export COG_PLATFORM_DRM_CURSOR=1; fi\n",
+                       (TV / "k1-tv.sh").read_text(), re.M | re.S)
+    assert choice
+    listing = tmp_path / "devices"
+    listing.write_text("\n".join(devices))
+
+    done = subprocess.run(["sh", "-c", choice.group(0).replace("/proc/bus/input/devices", str(listing))
+                           + 'printf %s "${COG_PLATFORM_DRM_CURSOR:-}"'],
+                          capture_output=True, text=True, timeout=10, env={"PATH": os.environ["PATH"]})
+
+    assert (done.returncode, done.stdout, done.stderr) == (0, cursor, "")
+
+
+def test_k1_keys_takes_no_rc_core_device_for_a_mouse(tmp_path):
+    # An HDMI port's CEC (a Raspberry Pi's) or an IR receiver claims X and Y for a remote's mouse keys:
+    # k1-keys.py would move Cog's cursor through it (ADR-0521). Its is_rc, run against a fake sysfs.
+    tree = ast.parse((TV / "k1-keys.py").read_text())
+    (function,) = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == "is_rc"]
+    scope: dict = {"os": os}
+    exec(compile(ast.Module(body=[function], type_ignores=[]), "k1-keys.py", "exec"), scope)
+    sysfs = tmp_path / "class" / "input"
+    for event, device in [("event2", "devices/platform/soc/fef00700.hdmi/rc/rc0/input2"),
+                          ("event7", "devices/virtual/misc/uhid/0005:1D5A:C094.0002/input/input7")]:
+        (tmp_path / device).mkdir(parents=True)
+        (sysfs / event).mkdir(parents=True)
+        (sysfs / event / "device").symlink_to(tmp_path / device)
+
+    assert scope["is_rc"]("/dev/input/event2", str(sysfs))
+    assert not scope["is_rc"]("/dev/input/event7", str(sysfs))
+    assert not scope["is_rc"]("/dev/input/event9", str(sysfs))  # gone
+
+
 def test_the_rk3588_gets_its_own_device_nodes():
     # start()'s other branch, which runs only where /dev/mpp_service is: read from the script.
     body = re.search(r"^start\(\) \{\n(.*?)^\}", HOST_SCRIPT.read_text(), re.M | re.S)
@@ -1162,7 +1266,8 @@ def test_a_pc_gets_its_gpus_nodes_its_sound_card_and_leaves_power_to_the_host():
     # start()'s branch for a PC with Intel graphics, which runs only where a PCI graphics card is
     body = re.search(r"^start\(\) \{\n(.*?)^\}", HOST_SCRIPT.read_text(), re.M | re.S)
     assert body
-    pc = re.search(r'^\s*elif compgen -G "\$BY/pci-\*-card" >/dev/null; then\n(.*?)^\s*else\b', body.group(1), re.M | re.S)
+    pc = re.search(r'^\s*elif compgen -G "\$BY/pci-\*-card" >/dev/null; then\n(.*?)^\s*(?:elif|else)\b', body.group(1),
+                   re.M | re.S)
     assert pc
     commands = [line.strip() for line in pc.group(1).splitlines() if line.strip() and not line.strip().startswith("#")]
 
@@ -1171,6 +1276,41 @@ def test_a_pc_gets_its_gpus_nodes_its_sound_card_and_leaves_power_to_the_host():
         "sound=${K1_TV_PC_SOUND:-}",  # the card the PC names while it is there, else the HDMI of Intel's HD Audio
         'grep -q "\\[${sound%%,*} *\\]" /proc/asound/cards 2>/dev/null || sound=PCH,3',
         'set -- "$@" -e K1_TV_POWER=host -e K1_TV_SOUND="$sound"']
+
+
+@pytest.mark.skipif(RK3588, reason="the RK3588's branch comes first, where /dev/mpp_service is")
+@pytest.mark.parametrize("port, card", [("1", "vc4hdmi0"), ("2", "vc4hdmi1")])
+def test_a_raspberry_pi_gets_its_display_gpu_and_decoders_and_the_sound_of_its_port(fake_host, media_root, tmp_path,
+                                                                                    port, card):
+    # start() on a fake of a Pi 400's nodes (ADR-0521): the DRM nodes of vc4 and v3d, and of its video
+    # devices the two decoders, not the codec's encoders and ISPs: the H.264 one (stateful) alone, the
+    # HEVC one (stateless) with the media controller it takes its requests through
+    env, calls = fake_host
+    by_path, v4l = tmp_path / "by-path", tmp_path / "video4linux"
+    by_path.mkdir()
+    for node in ("platform-fec00000.v3d-card", "platform-fec00000.v3d-render", "platform-gpu-card"):
+        (by_path / node).write_text("")
+    for video, name, media in (("video10", "bcm2835-codec-decode", "media3"), ("video11", "bcm2835-codec-encode", "media3"),
+                               ("video12", "bcm2835-codec-isp", "media3"), ("video13", "bcm2835-isp-output0", "media1"),
+                               ("video19", "rpi-hevc-dec", "media0"), ("video31", "bcm2835-codec-encode_image", "media3")):
+        (v4l / video / "device" / media).mkdir(parents=True)
+        (v4l / video / "name").write_text(f"{name}\n")
+    script = (f'. "$1" && BY={shlex.quote(str(by_path))} V4L={shlex.quote(str(v4l))} && '
+              f'connected() {{ echo /sys/class/drm/card1-HDMI-A-{port}/status; }} && start')
+
+    done = subprocess.run(["bash", "-c", script, "test", str(HOST_SCRIPT)],
+                          env={**env, "K1_TV_MEDIA": str(media_root), "K1_TV_DATA": str(tmp_path / "data")},
+                          capture_output=True, text=True, timeout=30)
+
+    assert done.returncode == 0, done.stdout + done.stderr
+    run = _calls(calls)[1]
+    assert run[run.index("256m") + 1:run.index("--tmpfs")] == [
+        "--device", f"{by_path}/platform-fec00000.v3d-card", "--device", f"{by_path}/platform-fec00000.v3d-render",
+        "--device", f"{by_path}/platform-gpu-card",
+        "--device", "/dev/video10", "--device", "/dev/video19", "--device", "/dev/media0",
+        "-e", f"K1_TV_SOUND={card}"]
+    # Power turns the screen off, as on the boards: a Pi does not suspend.
+    assert "K1_TV_POWER=host" not in run
 
 
 def _watch(tmp_path: Path, env: dict[str, str], overrides: str = "", sleeps: int = 60) -> tuple[str, list[str]]:
@@ -1257,6 +1397,33 @@ def test_an_unknown_command_prints_the_usage(fake_host, args):
 
 # k1-tv.service and 72-k1-tv-power.rules
 
+@pytest.mark.skipif(not shutil.which("perl"), reason="no perl here")
+@pytest.mark.parametrize("command, calls", [
+    ("0", ["0x4b45 4", "0x5606 63"]),  # KDSKBMODE K_OFF, VT_ACTIVATE tty63
+    ("1", ["0x4b45 3", "0x5606 1"]),  # KDSKBMODE K_UNICODE, VT_ACTIVATE tty1
+])
+def test_the_console_in_front_is_one_without_a_getty_and_its_keyboard_is_off_while_the_kiosk_shows(
+        tmp_path, command, calls):
+    # console 0 (console-off) brings tty63 to the front with its keyboard off, so that the keys that
+    # Cog reads type nothing into a login nor reboot with Ctrl+Alt+Del; tty1's keyboard would come on
+    # again with every restart of its getty (ADR-0521). console 1 (console-on) brings back tty1. Its
+    # perl, run with a file for /dev/tty63 and an ioctl that prints its request and argument.
+    body = re.search(r"^console\(\) \{.*?^\}", HOST_SCRIPT.read_text(), re.M | re.S)
+    assert body
+    (program,) = re.findall(r"^\s*perl -MFcntl -e '([^']*)' \\\n\s*\"\$1\" 2>/dev/null$", body.group(0), re.M)
+    tty = tmp_path / "tty63"
+    tty.write_text("")
+    spy = 'BEGIN { *CORE::GLOBAL::ioctl = sub { printf "%#x %d\\n", $_[1], $_[2]; 1 } }'
+
+    done = subprocess.run(["perl", "-MFcntl", "-e", spy, "-e", program.replace("/dev/tty63", str(tty)), command],
+                          capture_output=True, text=True, timeout=10)
+    missing = subprocess.run(["perl", "-MFcntl", "-e", spy, "-e", program.replace("/dev/tty63", str(tmp_path / "no")),
+                              command], capture_output=True, text=True, timeout=10)
+
+    assert (done.returncode, done.stdout.splitlines(), done.stderr) == (0, calls, "")
+    assert (missing.returncode, missing.stdout) == (1, "")  # a host without consoles: nothing
+
+
 def test_the_unit_runs_the_installed_script_while_docker_runs():
     unit = configparser.ConfigParser(interpolation=None, strict=False)
     unit.optionxform = str  # type: ignore[assignment,method-assign]
@@ -1273,13 +1440,17 @@ def test_the_unit_runs_the_installed_script_while_docker_runs():
                                                                                           commands.group(1), re.M))
 
 
-def test_the_power_rule_takes_the_power_switch_tag_from_usb_input_devices_only():
+def test_the_power_rule_takes_the_power_switch_tag_from_usb_and_rc_core_input_devices_only():
+    # A remote's or a keyboard's Power on USB, and one that comes through rc-core (an HDMI port's CEC,
+    # a Raspberry Pi's, or an IR receiver), turns the screen off and never powers the host off
+    # (ADR-0521); a board's own power button keeps the tag.
     rules = [line for line in (TV / "k1-tv-power.rules").read_text().splitlines()
              if line.strip() and not line.startswith("#")]
 
     assert rules == [
         'ACTION=="remove", GOTO="k1_tv_power_end"',
         'SUBSYSTEM=="input", KERNEL=="event*", ENV{ID_BUS}=="usb", TAG-="power-switch"',
+        'SUBSYSTEM=="input", KERNEL=="event*", SUBSYSTEMS=="rc", TAG-="power-switch"',
         'LABEL="k1_tv_power_end"',
     ]
     # systemd's 70-power-switch.rules adds the tag, and udev reads the rules files in the order of
@@ -1290,21 +1461,35 @@ def test_the_power_rule_takes_the_power_switch_tag_from_usb_input_devices_only()
     assert installed == {"72-k1-tv-power.rules"} and sorted(["70-power-switch.rules", *installed])[0][:2] == "70"
 
 
-# The PC's host files (tv/pc/)
+# The host files of the PC (tv/pc/) and of the Raspberry Pi (tv/pi/)
 
-def test_each_of_the_pcs_host_files_says_where_it_is_installed_as_tv_agents_md_does():
+@pytest.mark.parametrize("folder, names", [
+    ("pc", ["20auto-upgrades", "52k1-tv-unattended-upgrades", "72-k1-tv-pc-wakeup.rules", "90-k1-tv-panic.conf",
+            "k1-tv-grub.cfg", "k1-tv-local.conf", "k1-tv-pc-power.conf", "k1-tv-reboot-wake", "k1-tv-rtw88.conf",
+            "k1-tv-watchdog", "k1-tv-watchdog.service"]),
+    ("pi", ["k1-tv-local.conf"]),
+])
+def test_each_host_file_says_where_it_is_installed_as_tv_agents_md_does(folder, names):
     agents = (TV / "AGENTS.md").read_text()
-    files = sorted((TV / "pc").iterdir())
+    files = sorted((TV / folder).iterdir())
 
-    assert [f.name for f in files] == ["20auto-upgrades", "52k1-tv-unattended-upgrades", "72-k1-tv-pc-wakeup.rules",
-                                       "90-k1-tv-panic.conf", "k1-tv-grub.cfg", "k1-tv-local.conf", "k1-tv-pc-power.conf",
-                                       "k1-tv-reboot-wake", "k1-tv-rtw88.conf", "k1-tv-watchdog", "k1-tv-watchdog.service"]
+    assert [f.name for f in files] == names
     for f in files:
         installed = re.findall(r"Installed as (/[\w./-]+?)[.,]?(?:\s|$)", f.read_text())
         assert len(installed) == 1, f.name
-        assert f"pc/{f.name} {installed[0]}" in " ".join(agents.split()), f.name
-    for hook in ("k1-tv-reboot-wake", "k1-tv-watchdog"):  # systemd runs the files of system-sleep
-        assert os.access(TV / "pc" / hook, os.X_OK), hook
+        assert f"{folder}/{f.name} {installed[0]}" in " ".join(agents.split()), f.name
+    for hook in ("k1-tv-reboot-wake", "k1-tv-watchdog") if folder == "pc" else ():  # systemd runs system-sleep's
+        assert os.access(TV / folder / hook, os.X_OK), hook
+
+
+def test_the_pi_keeps_its_kiosks_data_and_videos_on_its_disk_and_never_sleeps():
+    # A Pi has no pools, and cannot suspend: the host script's sleep timer stays off (ADR-0521).
+    unit = configparser.ConfigParser(strict=False, interpolation=None)
+    unit.read_string((TV / "pi" / "k1-tv-local.conf").read_text())
+    variables = dict(pair.split("=", 1) for line in unit["Service"]["Environment"].splitlines()
+                     for pair in line.split())
+
+    assert variables == {"K1_TV_DATA": "/srv/k1-tv/data", "K1_TV_MEDIA": "/srv/k1-tv/videos"}
 
 
 def test_the_pc_keeps_out_of_the_power_states_that_may_freeze_it():
@@ -1411,7 +1596,7 @@ def test_the_pcs_remote_keeps_its_power_key_for_logind_which_suspends_the_pc():
 
 # The image recipes
 
-RECIPES = ("Dockerfile", "Dockerfile.rk3588", "Dockerfile.x86")
+RECIPES = ("Dockerfile", "Dockerfile.rk3588", "Dockerfile.x86", "Dockerfile.bcm2711")
 
 
 def _stages(name: str) -> list[list[str]]:
@@ -1478,6 +1663,10 @@ COG = ("https://github.com/Igalia/cog", "COG_COMMIT")
     # frames' buffers
     ("Dockerfile.x86", {"COG_COMMIT"}, [COG],
      ["cog-drm-rk3588.patch", "cog-drm-x86-cursor.patch", "cog-drm-buffers.patch"]),
+    # the Raspberry Pi's Cog: the PC's patches but i915's cursor size, and its cursor on the display's
+    # CRTC, not on the first one (its Writeback's)
+    ("Dockerfile.bcm2711", {"COG_COMMIT"}, [COG],
+     ["cog-drm-rk3588.patch", "cog-drm-buffers.patch", "cog-drm-pi-cursor.patch"]),
 ])
 def test_every_fetched_source_is_pinned_by_its_full_commit(name, pinned, fetched, patches):
     text = (TV / name).read_text()
@@ -1497,7 +1686,8 @@ def test_every_fetched_source_is_pinned_by_its_full_commit(name, pinned, fetched
         "COG_COMMIT"]
 
 
-@pytest.mark.parametrize("patch", ["cog-drm-rk3588.patch", "cog-drm-x86-cursor.patch", "cog-drm-buffers.patch"])
+@pytest.mark.parametrize("patch", ["cog-drm-rk3588.patch", "cog-drm-x86-cursor.patch", "cog-drm-buffers.patch",
+                                   "cog-drm-pi-cursor.patch"])
 def test_each_patch_of_cog_applies_to_the_lines_it_names(tmp_path, patch):
     # git apply against a stand-in of the files it changes, with its old lines where its hunks put
     # them: a hunk whose counts or lines do not add up fails the image's build only on its host.
@@ -1520,6 +1710,39 @@ def test_each_patch_of_cog_applies_to_the_lines_it_names(tmp_path, patch):
     assert done.returncode == 0, done.stderr
 
 
+def test_the_pis_image_takes_debians_packages_alone():
+    # Debian's Mesa and GStreamer draw on the Pi and decode H.264 and HEVC with its decoders: no
+    # second archive, as Raspberry Pi OS has (ADR-0521)
+    text = (TV / "Dockerfile.bcm2711").read_text()
+
+    assert {stage[0].split(" AS ")[0] for stage in _stages("Dockerfile.bcm2711")} == {
+        "FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0"}
+    assert not re.search(r"sources\.list|\.sources\b|keyrings|raspberrypi\.com", text)
+
+
+def test_the_pi_decodes_h264_and_hevc_itself_and_has_no_decoder_of_vp9_or_av1():
+    # The Pi decodes neither VP9 nor AV1: WebKit, finding no decoder of them, reports neither, and
+    # YouTube serves H.264, which the Pi's decoder takes. WebKit's DMA-BUF sink off: it garbles the
+    # HEVC decoder's tiled frames, which GStreamer's GL upload shows (ADR-0521).
+    env = next(step for step in _stages("Dockerfile.bcm2711")[-1] if step.startswith("ENV GST_PLUGIN_PATH="))
+    ranks = dict(item.split(":") for item in re.search(r"GST_PLUGIN_FEATURE_RANK=(\S+)", env).group(1).split(","))
+
+    assert ranks["v4l2h264dec"] == ranks["v4l2slh265dec"] == "MAX"
+    assert ranks["avdec_h264"] == ranks["avdec_h265"] == "MARGINAL"
+    assert {name for name, rank in ranks.items() if rank == "NONE"} == {
+        "avdec_vp9", "vp9dec", "avdec_av1", "dav1ddec", "av1dec"}
+    assert "WEBKIT_GST_DMABUF_SINK_DISABLED=1" in env.split()
+
+
+def test_the_pi_draws_with_cogs_gles_renderer_at_1080p_at_most():
+    # Cog's modeset renderer cannot make a frame buffer of v3d's buffers on vc4, and the screen stays
+    # black; the GLES one draws. 1080p at most: the Pi's GPU draws a 4K page too slowly (ADR-0521).
+    env = next(step for step in _stages("Dockerfile.bcm2711")[-1] if step.startswith("ENV GST_PLUGIN_PATH="))
+
+    assert "COG_PLATFORM_PARAMS=renderer=gles " in env
+    assert "COG_PLATFORM_DRM_MODE_MAX=1920x1080@60" in env.split()
+
+
 def _run_commands(name: str) -> list[list[list[str]]]:
     """The commands of each RUN step of a recipe, split at && and parsed as the shell would."""
     return [[shlex.split(part) for part in step[len("RUN "):].split(" && ")]
@@ -1530,6 +1753,7 @@ def _run_commands(name: str) -> list[list[list[str]]]:
     ("Dockerfile", {"/opt/bianbu/gst/libgstspacemitcodec.so": "!"}),
     ("Dockerfile.rk3588", {"osal/mpp_soc.c": "", "gst/rockchipmpp/gstmppvideodec.c": ""}),
     ("Dockerfile.x86", {}),
+    ("Dockerfile.bcm2711", {}),
 ])
 def test_each_edit_of_a_fetched_file_is_checked_in_the_same_step(name, edited):
     # A sed whose line has moved upstream changes nothing: the grep after it fails the build
@@ -1688,3 +1912,46 @@ def test_mediaCapabilities_answers_like_isTypeSupported():
 
 def test_a_browser_with_mediaCapabilities_keeps_its_own():
     assert _yt([["own", None], ["type", "video/webm; width=99999"]], with_caps=True) == [True, False]
+
+
+# test-tools/make-edid.py
+
+
+def _data_blocks(cea):
+    """The CEA-861 extension's data blocks, as (tag, payload)."""
+    blocks, at = [], 4
+    while at < cea[2]:
+        tag, size = cea[at] >> 5, cea[at] & 0x1F
+        blocks.append((tag, cea[at + 1:at + 1 + size]))
+        at += 1 + size
+    return blocks
+
+
+@pytest.mark.parametrize("mode", ["1920x1080", "1024x768"])
+def test_the_made_up_edid_is_an_hdmi_sink_of_its_mode_that_takes_stereo_sound(mode):
+    # vc4 sends sound only to a sink whose EDID says HDMI (ADR-0521): HDMI's vendor block, and an
+    # audio block for LPCM, or the kernel's ELD names no format.
+    made = subprocess.run([sys.executable, str(TV / "test-tools" / "make-edid.py"), mode],
+                          capture_output=True, check=True).stdout
+    base, cea = made[:128], made[128:]
+
+    assert len(made) == 256 and base[:8] == bytes([0, 255, 255, 255, 255, 255, 255, 0]) and base[126] == 1
+    assert sum(base) % 256 == 0 and sum(cea) % 256 == 0
+    dtd = base[54:72]
+    assert (dtd[2] | (dtd[4] >> 4) << 8, dtd[5] | (dtd[7] >> 4) << 8) == tuple(map(int, mode.split("x")))
+    clock_khz = (dtd[0] | dtd[1] << 8) * 10
+    total = ((dtd[2] | (dtd[4] >> 4) << 8) + (dtd[3] | (dtd[4] & 0xF) << 8)) * \
+        ((dtd[5] | (dtd[7] >> 4) << 8) + (dtd[6] | (dtd[7] & 0xF) << 8))
+    assert round(clock_khz * 1000 / total) == 60
+    assert cea[:2] == bytes([0x02, 0x03]) and cea[3] & 0x40  # CEA-861 rev 3 with basic audio
+    blocks = dict(_data_blocks(cea))
+    audio = blocks[1]
+    assert (audio[0] >> 3) & 0xF == 1 and (audio[0] & 7) + 1 == 2  # LPCM, two channels
+    assert blocks[3][:3] == bytes([0x03, 0x0C, 0x00])  # HDMI's IEEE OUI, 00-0C-03
+
+
+def test_make_edid_takes_one_of_its_modes_only():
+    run = subprocess.run([sys.executable, str(TV / "test-tools" / "make-edid.py"), "3840x2160"],
+                         capture_output=True, text=True)
+
+    assert run.returncode != 0 and not run.stdout and "1920x1080|1024x768" in run.stderr

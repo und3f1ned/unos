@@ -563,6 +563,7 @@ and this index, and `make check-fast` runs it.
 | [0516](0516-the-kitchen-pc-keeps-out-of-the-power-states-that-may-freeze-it-and-its-boards-watchdog-resets-it-when-it-does.md) | The kitchen PC keeps out of the power states that may freeze it, and its board's watchdog resets it when it does | accepted | 2026-12-12 |
 | [0518](0518-the-remotes-volume-stays-out-of-playbins-reach-and-a-crash-of-cog-leaves-no-process-holding-the-display.md) | The remote's volume stays out of playbin's reach, and a crash of Cog leaves no process holding the display | accepted | 2026-12-13 |
 | [0519](0519-the-pc-wakes-for-a-reboot-when-ubuntu-wants-one-not-when-one-is-scheduled.md) | The PC wakes for a reboot when Ubuntu wants one, not when one is scheduled | accepted | 2026-12-13 |
+| [0521](0521-the-kiosk-also-runs-on-a-raspberry-pi-4-from-dockerfile-bcm2711-with-the-pis-own-decoders.md) | The kiosk also runs on a Raspberry Pi 4, from Dockerfile.bcm2711, with the Pi's own decoders | accepted | 2026-12-18 |
 
 ## Testing
 

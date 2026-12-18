@@ -6,6 +6,10 @@ significant step. Features and their state live in `feature-list.json`, decision
 
 ## Now
 
+- On 2026-12-18 (Log): the HDMI kiosk runs on the owner's Raspberry Pi 400 too, `device.kiosk-pi400`
+  with ADR-0521, from `tv/Dockerfile.bcm2711`. Installed and checked on the Pi by hand, reboots
+  included; its display gives no EDID, so the Pi loads a 1080p one at boot. The shared host pieces'
+  checks on the boards and the PC wait for the release (Open owner actions, 22).
 - On 2026-12-13 (Log): an update of UNOS brings the HDMI kiosk with it, `deploy.kiosk-updates` with
   ADR-0520: built and tested here, on no host yet. It starts working with the release after the first
   one that has it (Open owner actions, 22).
@@ -893,9 +897,65 @@ Open owner actions:
     From the release with ADR-0520 on, one command replaces the build and the installation by hand: on
     each board, once after the update to it, `sudo /opt/unos/deploy/kiosk.sh apply` (later updates do it);
     on the kitchen PC `sudo git clone https://github.com/und3f1ned/unos.git /srv/k1-tv/unos` once, then
-    `sudo /srv/k1-tv/unos/deploy/kiosk.sh update` after each release.
+    `sudo /srv/k1-tv/unos/deploy/kiosk.sh update` after each release. The Raspberry Pi 400
+    (`device.kiosk-pi400`, ADR-0521) runs the kiosk of 2026-12-18 and is updated as the kitchen PC is
+    (`/srv/k1-tv/unos` is not cloned there yet). With the release that has it, on both boards and the
+    PC: tty63 in front with its keyboard off while the kiosk shows, on the boards a CEC or IR Power
+    turning the screen off, and a reboot check.
 
 ## Log
+
+### 2026-12-18: The HDMI kiosk on a Raspberry Pi 400 (device.kiosk-pi400, ADR-0521)
+
+- The owner asked for the kiosk on a Raspberry Pi 400, driven by its own keyboard as well, and set up
+  Raspberry Pi OS Lite (64-bit, Debian 13, kernel 6.18) with Docker on it, with a passwordless sudo
+  for this work (`/etc/sudoers.d/90-k1-tv-setup`, removed at its end).
+- `tv/Dockerfile.bcm2711` takes Debian's packages alone. Raspberry Pi's archive was tried first and
+  dropped: its GStreamer handles the HEVC decoder's tiled frames, but WebKit 2.48's DMA-BUF video sink
+  garbles them. With that sink off, GStreamer's GL upload shows them right. H.264 and 8-bit HEVC are
+  decoded by the Pi's decoders; 10-bit HEVC does not play (GStreamer 1.26 has no format for its frames,
+  and libav stutters in WebKit). Cog draws with its GLES renderer, the modeset one giving a black screen.
+- Found on the Pi and fixed for every host: the keys reached the hidden console's login, and turning
+  tty1's keyboard off did not last, as systemd turns it on with every getty restart (tty63 now, keyboard
+  off); an HDMI port's CEC device counted as a mouse and put Cog's cursor on the Writeback's CRTC, which
+  froze the display on its first frame (`cog-drm-pi-cursor.patch`, and rc-core is no mouse); logind
+  watched the CEC devices' Power (the Power rule now drops rc-core devices' tag).
+- An agent's mistake: to get a full modeset, a Power press was injected into the keyboard after the
+  Power rule's install with `udevadm trigger`, which had made logind watch the keyboard again. logind
+  powered the Pi off, and the owner powered it on. After a boot, logind watches none of the kiosk's
+  input devices; `tv/AGENTS.md` now says to reboot after the rule's install, never to trigger.
+- Checked on the Pi's display (1024x768: the display gives no EDID on either port): the menu from the
+  service's start, the keyboard driving it, a local H.264 1080p30 video through `bcm2835-codec` at about
+  15% of one core, a local 8-bit HEVC 1080p30 one through `rpi-hevc-dec` at about 22% with a correct
+  picture, YouTube TV as a guest, a search typed on the keyboard and Big Buck Bunny through the H.264
+  decoder at about 38%, no cursor without a mouse, tty63 in front with its keyboard off through a
+  getty restart, and Power (Fn+F10) turning the screen off and on after a boot. The network entry
+  found no guest share on the Pi's LAN. Sound: none, as vc4 drives a display without an EDID as DVI;
+  with an EDID forced through debugfs (1024x768, stereo LPCM) and a full modeset, the port ran as HDMI
+  and the owner heard a test video's sound. An agent's second mistake: the first edit of
+  `/boot/firmware/cmdline.txt`, on the FAT partition, was not synced before the owner's reboot, and
+  `fsck.fat` at boot cut it to nothing (the firmware still booted from the old line). It was written
+  again from the copy and synced, and the fragment `FSCK0000.REC` removed.
+- YouTube chose about 480p for the 1024x768 page. With a 1080p EDID forced the same way, the owner saw
+  the picture and YouTube played Big Buck Bunny at 1080p (the decoder's buffers 1920x1088) at about 72%
+  of one core, and the owner chose it. The Pi loads it at boot: `tv/test-tools/make-edid.py 1920x1080`
+  as `/usr/lib/firmware/edid/k1-tv.bin`, and `drm.edid_firmware=HDMI-A-1:edid/k1-tv.bin,HDMI-A-2:edid/k1-tv.bin`
+  in `cmdline.txt` (the line before it kept as `cmdline.txt.before-k1-tv-edid`). A display that gives
+  its own EDID gets this one there until the parameter goes. After a reboot: 1920x1080, the port in
+  HDMI mode, the menu, a clean `fsck.fat`.
+- Reboot check (ADR-0018), the owner's reboot and two more: the menu came back by itself, tty63 in front with its
+  keyboard off, logind watching none of the input devices, and Power from the keyboard (Fn+F10) and
+  through an HDMI port's CEC turned the screen off and on, the Pi staying up.
+- Tests first: the Pi's branch of `start()`, the sound, the cursor, `is_rc`, the console's ioctls, the
+  recipe's ranks and renderer, the Power rule and `kiosk.sh` on a fake Pi failed before the change.
+  `make check` passed but for the two tests of `test_request_limits.py` that want the lock file's uvicorn.
+- A review in a fresh context (ADR-0017) found no fault for the boards or the PC, and six points, all
+  fixed: the shared host pieces' checks on the boards and the PC were not asked for (ADR-0521's
+  Consequences and a step of the ledger now ask for them); the Pi's cursor patch was not in the test
+  of the patches; the made-up EDID had no home (`tv/test-tools/make-edid.py`, with a test); a local
+  missing in `start()`; texts on the Pi suspending, the PC's Power, `kiosk.sh update` and
+  `asound.conf`. Its doubt about `udevadm trigger` is answered by the Pi's journal: logind logged that
+  it watched the keyboard and the CEC devices right after a trigger, with no current tag on them.
 
 ### 2026-12-13: An update of UNOS brings the HDMI kiosk with it (deploy.kiosk-updates, ADR-0520)
 

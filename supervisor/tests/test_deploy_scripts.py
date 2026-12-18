@@ -1669,6 +1669,7 @@ class TestKioskScript:
         (None, "Dockerfile"),
         ("mpp_service", "Dockerfile.rk3588"),
         ("dri/by-path/pci-0000:00:02.0-card", "Dockerfile.x86"),
+        ("dri/by-path/platform-fec00000.v3d-render", "Dockerfile.bcm2711"),
     ])
     def test_the_recipe_is_the_one_of_the_hosts_devices(self, board, node, recipe):
         if node:
@@ -1771,6 +1772,22 @@ class TestKioskScript:
         named = [path for path in installed.values() if re.search(rf"{re.escape(path)}(?=\s|$)", result.stdout)]
         assert sorted(named) == sorted([panic, watchdog])
         assert (host / panic[1:]).read_text() == "older\n" and not (host / watchdog[1:]).exists()
+
+    def test_a_raspberry_pi_builds_on_its_one_disk_and_names_its_own_files_that_differ(self, board):
+        host = board / "host"
+        (host / "dev/dri/by-path/platform-fec00000.v3d-render").write_text("")
+        (host / self.PIECES["k1-tv-power.rules"]).unlink()
+
+        # Its Docker is on its SD card, its one disk (ADR-0521); its drop-in is not installed.
+        result, calls = self._run(board, scenario=["one-disk"])
+
+        assert result.returncode == 0, result.stdout + result.stderr
+        (build,) = self._of(calls, "docker build ")
+        assert "/tv/Dockerfile.bcm2711 " in build
+        # Its remote's Power turns the screen off, as a board's: it gets the boards' rule.
+        assert self._installed(board, "k1-tv-power.rules") == (REPO_ROOT / "tv" / "k1-tv-power.rules").read_text()
+        assert re.findall(r"^kiosk: differs from (\S+), install it by hand: (\S+)$", result.stdout, re.M) == [
+            ("tv/pi/k1-tv-local.conf", "/etc/systemd/system/k1-tv.service.d/local.conf")]
 
     def test_a_build_that_fails_changes_nothing(self, board):
         self._move(board, {"k1-media.py": "# new\n", "k1-tv-host.sh": "# new\n"})

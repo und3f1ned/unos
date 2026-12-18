@@ -49,6 +49,12 @@ def has_rel_xy(fd):
     return bits[0] & 3 == 3
 
 
+def is_rc(path, sysfs="/sys/class/input"):
+    """An rc-core device: an HDMI port's CEC (a Raspberry Pi's) or an IR receiver. It claims X and Y
+    moves for a remote's mouse keys, and is no mouse."""
+    return "/rc/rc" in os.path.realpath(f"{sysfs}/{os.path.basename(path)}/device")
+
+
 def write_atomic(path, text):
     tmp = path + ".tmp"
     with open(tmp, "w") as f:
@@ -74,7 +80,7 @@ class Keys:
                 os.close(fd)
                 continue
             self.fds[fd] = name
-            if has_rel_xy(fd):
+            if has_rel_xy(fd) and not is_rc(path):
                 try:
                     self.mice.append(os.open(path, os.O_WRONLY))
                 except OSError:
