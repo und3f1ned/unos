@@ -314,7 +314,7 @@
       "linux/arm64",
       "linux/ppc64le"
     ],
-    "postgres:16.16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d": [
+    "postgres:16.16-alpine@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93": [
       "linux/386",
       "linux/amd64",
       "linux/arm/v6",
@@ -346,7 +346,7 @@
       "linux/arm/v7",
       "linux/arm64"
     ],
-    "traefik:v3.7@sha256:8301d6f60957a422f98918aacf2b01482abde3e74ead3719aabdb7c64045fe28": [
+    "traefik:v3.7@sha256:6f1ea4f510932c13f4ee3fbdefcf84973a9bf0a1d9ac077433d8cd8666bfca93": [
       "linux/amd64",
       "linux/arm/v6",
       "linux/arm64",
