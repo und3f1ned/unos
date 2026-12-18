@@ -12,6 +12,20 @@ features (SMB access per user and per share, volumes, copy and move in the file
 manager, encrypted backup uploads, health checks, CI checks).
 
 ### Added
+- **The HDMI kiosk on a Raspberry Pi 4** (ADR-0521), such as the Pi 400, on Raspberry Pi OS Lite,
+  driven by its own keyboard as well as a remote: `tv/Dockerfile.bcm2711`, from Debian's packages,
+  decodes H.264 and HEVC with the Pi's own decoders, without WebKit's DMA-BUF video sink, which
+  garbles the HEVC decoder's tiled frames; it lists no VP9 or AV1 decoder, so
+  YouTube serves H.264, up to 1080p. Cog draws with its GLES renderer and puts its cursor on the
+  display's CRTC (`cog-drm-pi-cursor.patch`). The host script's branch for the Pi passes vc4's and
+  v3d's nodes, the two decoders and the HDMI port's sound, through alsa-lib's IEC958 conversion.
+  `deploy/kiosk.sh` builds it on the Pi's SD card and names its file of `tv/pi/` that differs.
+- **The HDMI kiosk's keys stay out of the OS console**: while the kiosk shows, the console in front
+  is tty63, with its keyboard off, so that no key of a keyboard or a remote types into a login or
+  reboots with Ctrl+Alt+Del. An HDMI port's CEC device no longer counts as a mouse, and no longer
+  puts Cog's cursor on the screen. From the host's next boot, a Power key that comes through an
+  HDMI port's CEC or an IR receiver turns the screen off, as a USB remote's does, and no longer
+  powers the host off.
 - **Network shares in the HDMI kiosk's video menu** (ADR-0512): its list of videos starts with an
   entry for the network: the hosts of the LAN that announce SMB through mDNS, or whose port 445
   accepts, and have a share that opens as guest, without a password. Their folders and videos

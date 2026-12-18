@@ -6233,6 +6233,36 @@
         "ADR-0018"
       ],
       "notes": "Built 2026-12-13 (ADR-0520, accepted by the owner that day): deploy/kiosk.sh, which update.sh starts last in the unit unos-kiosk-<time>. Tests, with fakes of docker, systemctl and systemd-run: TestUpdateScriptStartsTheKiosk and TestKioskScript. kiosk.sh also ran against a real Docker 29 with the classic image store on a Mac, with an image from scratch: a change of tv/ outside the image gave the same image ID and no restart, and a kiosk that did not stay up gave way to the old image. Missing, so passes stays false: every step on a host, none of which was touched. To check there: an update on each board after a release that has the step, with its MiB on the eMMC (scripts/dev/sd.sh measure); the same image ID from the cache on the BPI-W3's containerd image store; kiosk.sh update on the kitchen PC, from a checkout in /srv/k1-tv/unos; a reboot of each host (ADR-0018). The first release with the step needs deploy/kiosk.sh apply run once by hand on each board, since an update runs the update.sh of the version before."
+    },
+    {
+      "id": "device.kiosk-pi400",
+      "category": "device",
+      "description": "The HDMI kiosk also runs on a Raspberry Pi 400 (a Raspberry Pi 4) on Raspberry Pi OS Lite, driven by its own keyboard and a remote: the image from tv/Dockerfile.bcm2711, the host script's Pi branch and tv/pi/'s drop-in; on every host the console's keyboard is off while the kiosk shows",
+      "steps": [
+        "With a display connected, the Pi shows the menu, never the OS console, from the boot on; its keyboard's arrows, Enter and Esc drive it, no key reaches a console's login or reboots with Ctrl+Alt+Del, and Power (Fn+F10, or CEC) turns the screen off and on, never the Pi",
+        "A local H.264 video plays with the Pi's decoder (bcm2835-codec), a local 8-bit HEVC one with its HEVC decoder (rpi-hevc-dec), both at 1080p30 in real time and with a correct picture",
+        "YouTube plays H.264 with the Pi's decoder, up to 1080p",
+        "A video on a guest SMB share of the LAN plays from the network entry",
+        "The sound goes to the HDMI port the display is on, when the display takes sound",
+        "A mouse shows Cog's cursor on the display; without one there is no cursor",
+        "After a reboot, k1-tv.service shows the menu again (ADR-0018)",
+        "On the BPI-F3, the BPI-W3 and the kitchen PC, with the release that has it: tty63 in front with its keyboard off while the kiosk shows, and on the boards a Power from CEC or IR turning the screen off, never the host, after their reboot check"
+      ],
+      "verified_by": [
+        "supervisor/tests/test_tv_kiosk.py",
+        "supervisor/tests/test_deploy_scripts.py"
+      ],
+      "passes": false,
+      "adr": [
+        "ADR-0521",
+        "ADR-0510",
+        "ADR-0513",
+        "ADR-0518",
+        "ADR-0520",
+        "ADR-0018",
+        "ADR-0211"
+      ],
+      "notes": "Built and installed on the owner's Pi 400 by hand on 2026-12-18 (PROGRESS.md Log): Raspberry Pi OS Lite 64-bit on Debian 13, kernel 6.18, Docker from Debian, the image k1/cog:latest built on the Pi from tv/Dockerfile.bcm2711, the host script, unit, 72-k1-tv-power.rules and tv/pi/'s drop-in installed, /srv/k1-tv/{data,videos}. Checked on its display: step 1 (the menu, the keyboard, tty63 with K_OFF through a getty restart, Fn+F10 turning the screen off and on after a boot), step 2 (H.264 by bcm2835-codec at about 15% of a core, 8-bit HEVC by rpi-hevc-dec at about 22%, both with a correct picture; 10-bit HEVC does not play, ADR-0521), step 3 (YouTube TV as a guest, Big Buck Bunny through the H.264 decoder at about 38%), step 6 without a mouse only (no cursor; no mouse to plug in). Open: step 4 (no guest share on the Pi's LAN), step 5 (the owner's display gives no EDID, and vc4 drives such a display as DVI, without sound; with an EDID forced through debugfs the port ran as HDMI and the owner heard a test video's sound, and the Pi now loads a 1080p one from tv/test-tools/make-edid.py at boot through drm.edid_firmware, with which YouTube played 1080p; a display with its own EDID is still to see), step 6 with a mouse, step 8 (the boards and the PC, with the release). Step 7 passed: three reboots, the menu back each time, 1080p from the EDID, logind watching no input device, Power from the keyboard and CEC turning the screen off and on."
     }
   ]
 }

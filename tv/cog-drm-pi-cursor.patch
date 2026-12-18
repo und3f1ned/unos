@@ -1,0 +1,28 @@
+diff --git a/platform/drm/cog-platform-drm.c b/platform/drm/cog-platform-drm.c
+index 2571864..2e7d2cc 100644
+--- a/platform/drm/cog-platform-drm.c
++++ b/platform/drm/cog-platform-drm.c
+@@ -630,8 +630,21 @@ init_cursor (void)
+     if (!cursor.device)
+         return FALSE;
+ 
+-    cursor.plane = kms_device_find_plane_by_type(cursor.device, DRM_PLANE_TYPE_CURSOR, 0);
+-    if (!cursor.plane) {
++    /* The cursor plane of the display's CRTC, on it: the first cursor plane may be another CRTC's (a
++     * Raspberry Pi 4's is its Writeback's), and a cursor there stops the display's page flips */
++    struct kms_plane *plane;
++    cursor.plane = NULL;
++    for (unsigned int i = 0; !cursor.plane && (plane = kms_device_find_plane_by_type(cursor.device, DRM_PLANE_TYPE_CURSOR, i)); i++) {
++        drmModePlane *p = drmModeGetPlane(drm_data.fd, plane->id);
++        if (p && (p->possible_crtcs & (1u << drm_data.crtc.index)))
++            cursor.plane = plane;
++        g_clear_pointer(&p, drmModeFreePlane);
++    }
++    for (unsigned int i = 0; cursor.plane && i < cursor.device->num_crtcs; i++) {
++        if (cursor.device->crtcs[i]->id == drm_data.crtc.obj_id)
++            cursor.plane->crtc = cursor.device->crtcs[i];
++    }
++    if (!cursor.plane || !cursor.plane->crtc || cursor.plane->crtc->id != drm_data.crtc.obj_id) {
+         g_clear_pointer(&cursor.device, kms_device_free);
+         return FALSE;
+     }

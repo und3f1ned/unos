@@ -1,9 +1,10 @@
 #!/bin/bash
 # k1-tv: the k1/cog image (a menu of YouTube TV and the pools' videos) on the HDMI display while
-# one is connected: the BPI-F3's (Dockerfile), the BPI-W3's (Dockerfile.rk3588, either port) or a PC's
-# with Intel graphics (Dockerfile.x86).
-#   k1-tv console-off   unbind the framebuffer console, so that the display shows only the player
-#   k1-tv console-on    bind it again
+# one is connected: the BPI-F3's (Dockerfile), the BPI-W3's (Dockerfile.rk3588, either port), a PC's
+# with Intel graphics (Dockerfile.x86) or a Raspberry Pi 4's (Dockerfile.bcm2711, either port).
+#   k1-tv console-off   unbind the framebuffer console, so that the display shows only the player, and
+#                       bring a console with its keyboard off to the front (tty63)
+#   k1-tv console-on    bind it again, and bring back tty1
 #   k1-tv watch         every 2 s: HDMI connected starts the container, disconnected stops it (another
 #                       port connected instead starts it again);
 #                       a container that exits while connected, or input devices that change
@@ -20,6 +21,7 @@ DATA=${K1_TV_DATA:-/mnt/pools/data/apps/k1-cog/data}
 MEDIA=${K1_TV_MEDIA:-/mnt/pools}  # the videos: read-only in the player, without what it hides
 MEDIA=${MEDIA%/}
 BY=/dev/dri/by-path
+V4L=/sys/class/video4linux  # the video devices: a Raspberry Pi's decoders
 # A PC's (k1-tv.service.d), with nobody logged in (an SSH session): no display connected for
 # SLEEP_AFTER seconds (unplugged, the TV's mains off), or nothing played (no sound card's PCM
 # running) and no key or move of a remote (k1-keys.py: $DATA/input) for IDLE_SLEEP seconds, and the
@@ -43,6 +45,14 @@ console() { # console 0|1
   if [ "$1" = 0 ]; then
     for fb in /dev/fb[0-9]*; do [ -c "$fb" ] && cat /dev/zero > "$fb" 2>/dev/null; done
   fi
+  # The console in front while the kiosk shows: tty63, which no getty uses, with its keyboard off
+  # (K_OFF), so that the keys of a keyboard or a remote, which Cog reads from their input devices,
+  # type nothing into a console's login and neither switch consoles nor reboot (Ctrl+Alt+Del); tty1
+  # again after it. Not tty1's keyboard off: systemd turns it on again whenever its getty restarts.
+  # KDSKBMODE and VT_ACTIVATE through perl, which every Debian and Ubuntu has (perl-base).
+  perl -MFcntl -e 'sysopen(my $vt, "/dev/tty63", O_RDONLY | O_NOCTTY) or exit 1;
+    if ($ARGV[0]) { ioctl($vt, 0x4B45, 3); ioctl($vt, 0x5606, 1) } else { ioctl($vt, 0x4B45, 4); ioctl($vt, 0x5606, 63) }' \
+    "$1" 2>/dev/null
   return 0 # no framebuffer console is no failure: the service must not restart over it
 }
 
@@ -89,7 +99,7 @@ hidden() {
 }
 
 start() {
-  local disp gpu render port n sound _
+  local disp gpu render port n m sound _
   hidden || return 1
   if [ -e /dev/mpp_service ]; then
     # The RK3588 (the BPI-W3): the display's nodes, the Mali GPU (kbase, with its firmware built
@@ -109,6 +119,22 @@ start() {
     sound=${K1_TV_PC_SOUND:-}
     grep -q "\[${sound%%,*} *\]" /proc/asound/cards 2>/dev/null || sound=PCH,3
     set -- "$@" -e K1_TV_POWER=host -e K1_TV_SOUND="$sound"
+  elif compgen -G "$BY/platform-*v3d-render" >/dev/null; then
+    # A Raspberry Pi 4 (Dockerfile.bcm2711): the display's (vc4) and the GPU's (v3d) nodes; the
+    # H.264 decoder (bcm2835-codec, none of the codec's encoders and ISPs), and the HEVC decoder
+    # (rpi-hevc-dec) with its media controller, through which it takes its requests; the sound of
+    # the port that is connected (HDMI-A-N is vc4hdmiN-1).
+    for n in "$BY"/platform-*; do set -- "$@" --device "$(readlink -f "$n")"; done
+    for n in "$V4L"/video*; do
+      case $(cat "$n/name" 2>/dev/null) in
+        bcm2835-codec-decode) set -- "$@" --device "/dev/${n##*/}" ;;
+        rpi-hevc-dec)
+          set -- "$@" --device "/dev/${n##*/}"
+          for m in "$n"/device/media*; do [ -e "$m" ] && set -- "$@" --device "/dev/${m##*/}"; done ;;
+      esac
+    done
+    port=$(connected); port=${port%/status}; port=${port##*HDMI-A-}
+    set -- "$@" -e K1_TV_SOUND=vc4hdmi$((${port:-1} - 1))
   else
     # The K1 (the BPI-F3). The GPU's primary node read-only: WebKit needs to see it with the
     # render node, and Cog, unable to open it, takes the display's node.

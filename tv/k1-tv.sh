@@ -16,15 +16,33 @@ UA=${UA:-Mozilla/5.0 (SMART-TV; Linux; Tizen 6.0) AppleWebKit/537.36 (KHTML, lik
 if [ -n "${K1_TV_SOUND:-}" ]; then
   card=${K1_TV_SOUND%%,*} dev=0
   case $K1_TV_SOUND in *,*) dev=${K1_TV_SOUND#*,} ;; esac
-  sed -i "s/card sndhdmi/card $card/; s/device 0/device $dev/" /etc/asound.conf
+  case $card in
+    # A Raspberry Pi's HDMI (vc4) takes IEC958 subframes only: alsa-lib's hdmi PCM of the card
+    # makes them (its cards/vc4-hdmi.conf), from what plug converts the sound to.
+    vc4hdmi*) cat > /etc/asound.conf <<EOF
+pcm.!default {
+    type plug
+    slave.pcm "hdmi:CARD=$card,DEV=$dev"
+}
+ctl.!default {
+    type hw
+    card $card
+}
+EOF
+      ;;
+    *) sed -i "s/card sndhdmi/card $card/; s/device 0/device $dev/" /etc/asound.conf ;;
+  esac
 fi
 python3 /usr/local/bin/remote-keys.py --apply "${REMOTE:-Remote}" || echo "k1-tv: no remote remapped" >&2
 export XDG_DATA_HOME=/data/share XDG_CACHE_HOME=/data/cache
 mkdir -p "$XDG_DATA_HOME" "$XDG_CACHE_HOME" /tmp/k1-tv
 rm -f /tmp/k1-tv/screen-off
 # Cog's cursor, for an air mouse (a remote's mouse mode), only with a mouse: it is always on the
-# screen, and k1-keys.py moves it to the corner when it is not in use.
-if grep -Eq '^B: REL=.*[37bf]$' /proc/bus/input/devices; then export COG_PLATFORM_DRM_CURSOR=1; fi
+# screen, and k1-keys.py moves it to the corner when it is not in use. A device with X and Y moves
+# that is not an rc-core one (/rc/rc: an HDMI port's CEC, a Raspberry Pi's, or an IR receiver, which
+# claim them for a remote's mouse keys).
+if awk -v RS= '/\nB: REL=[^\n]*[37bf](\n|$)/ && !/\nS: Sysfs=[^\n]*\/rc\/rc[0-9]/ { found = 1 } END { exit !found }' \
+  /proc/bus/input/devices; then export COG_PLATFORM_DRM_CURSOR=1; fi
 python3 /usr/local/bin/k1-media.py --root /media --lan "${K1_TV_LAN:-}" &
 python3 /usr/local/bin/k1-keys.py &
 trap 'trap - TERM INT; kill 0; exit 0' TERM INT

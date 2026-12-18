@@ -323,14 +323,15 @@ Resource Monitor shows with the live values of the stats socket (ADR-0399). Avoi
 statistics database.
 
 **HDMI kiosk**: The menu of YouTube TV and of the videos of the pools and of the kiosk's network
-shares that a board, or the kitchen's mini PC (ADR-0513), shows on its HDMI display while one is
-connected, instead of the OS console: Cog on DRM in the container `k1-tv`, started by the host's
+shares that a board, the kitchen's mini PC (ADR-0513) or a Raspberry Pi 400 (ADR-0521) shows on
+its HDMI display while one is connected, instead of the OS console: Cog on DRM in the container `k1-tv`, started by the host's
 `k1-tv.service` and driven by a BLE air-mouse remote, built from `tv/`. No image of it is
 published: an update of UNOS builds it on a host that runs it (ADR-0510, ADR-0520). Avoid: TV app, media center, kiosk mode (a browser's).
 
 **Kiosk image**: The image `k1/cog:latest` that a host of the kiosk builds from `tv/`: the BPI-F3
 from `tv/Dockerfile`, the BPI-W3 from `tv/Dockerfile.rk3588`, the kitchen PC from
-`tv/Dockerfile.x86`, all with the same kiosk files (ADR-0510, ADR-0513). Avoid: Cog image.
+`tv/Dockerfile.x86`, a Raspberry Pi 4 from `tv/Dockerfile.bcm2711`, all with the same kiosk files
+(ADR-0510, ADR-0513, ADR-0521). Avoid: Cog image.
 
 **Kiosk's network shares**: The SMB shares of the LAN that the HDMI kiosk's video list shows under
 its network entry: those of the hosts that answer a unicast mDNS query for `_smb._tcp`, or whose

@@ -1,0 +1,82 @@
+# Cog (WPE WebKit) for a Raspberry Pi 4 (the Pi 400: BCM2711, VideoCore VI, vc4 for the display and
+# v3d for GL) on Raspberry Pi OS: the same menu of YouTube TV and player of the videos as the other
+# images (Dockerfile, Dockerfile.rk3588, Dockerfile.x86), from the same files.
+#  - Debian 13 alone: cog 0.18, WPE WebKit 2.48, GStreamer 1.26, Mesa's vc4 and v3d;
+#  - decoding by the Pi's own decoders, through the kernel's V4L2: H.264 by bcm2835-codec (stateful,
+#    GStreamer's v4l2h264dec), HEVC by rpi-hevc-dec (stateless, v4l2slh265dec). The Pi decodes
+#    neither VP9 nor AV1, so no decoder of them is listed: WebKit reports none, and YouTube serves
+#    H.264, up to 1080p.
+# The base images are pinned by tag and digest (ADR-0305).
+
+# The same as Dockerfile's: k1-tv's web process extension, audio sink and k1-blank.
+FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS native
+ARG DEBIAN_FRONTEND=noninteractive
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends gcc libc6-dev pkgconf libwpewebkit-2.0-dev libgstreamer1.0-dev libdrm-dev \
+ && rm -rf /var/lib/apt/lists/*
+COPY k1ext.c k1audiosink.c k1-blank.c /src/
+RUN pc=$(pkg-config --list-all | awk '/^wpe-web-process-extension-2/ {print $1; exit}') \
+ && test -n "$pc" \
+ && gcc -shared -fPIC -O2 -Wall -Werror -o /src/libk1ext.so /src/k1ext.c $(pkg-config --cflags --libs "$pc") \
+ && gcc -shared -fPIC -O2 -Wall -Werror -o /src/libgstk1audiosink.so /src/k1audiosink.c \
+      $(pkg-config --cflags --libs gstreamer-1.0 gio-2.0) \
+ && gcc -O2 -Wall -Werror -o /src/k1-blank /src/k1-blank.c $(pkg-config --cflags --libs libdrm)
+
+# Cog's DRM platform rebuilt with three patches. cog-drm-rk3588.patch, because the Pi's other HDMI
+# port and its Writeback connector have no modes (a NULL modes: the crash with
+# COG_PLATFORM_DRM_CURSOR, the air mouse); cog-drm-buffers.patch, because a GPU driver may drop a
+# spare frame buffer some minutes into a video (ADR-0518); cog-drm-pi-cursor.patch, because Cog put
+# its cursor on the first CRTC's cursor plane, on the Pi its Writeback's, and the display then
+# showed its first frame only. This commit, Cog 0.18.4, has the fix of its own that the Pi 4 needed
+# (#614): Cog takes the CRTC that the display's encoder is on.
+FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS cog
+ARG DEBIAN_FRONTEND=noninteractive
+ARG COG_COMMIT=c4625676a21308e7c82175f1ce9a6c8849f22800
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ca-certificates git gcc meson ninja-build pkgconf \
+      libwpewebkit-2.0-dev libwpe-1.0-dev libwpebackend-fdo-1.0-dev libsoup-3.0-dev libglib2.0-dev \
+      libepoxy-dev libdrm-dev libgbm-dev libinput-dev libudev-dev libegl-dev libwayland-dev \
+ && rm -rf /var/lib/apt/lists/*
+COPY cog-drm-rk3588.patch cog-drm-buffers.patch cog-drm-pi-cursor.patch /src/
+RUN git init -q /src/cog && cd /src/cog \
+ && git fetch -q --depth 1 https://github.com/Igalia/cog "$COG_COMMIT" && git checkout -q FETCH_HEAD \
+ && git apply /src/cog-drm-rk3588.patch && git apply /src/cog-drm-buffers.patch \
+ && git apply /src/cog-drm-pi-cursor.patch \
+ && meson setup build -Dplatforms=drm -Dprograms=false -Dmanpages=false \
+ && ninja -C build platform/drm/libcogplatform-drm.so
+
+FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
+ARG DEBIAN_FRONTEND=noninteractive
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends \
+      cog ca-certificates fonts-dejavu-core fonts-noto-core \
+      gstreamer1.0-tools gstreamer1.0-plugins-base gstreamer1.0-plugins-good \
+      gstreamer1.0-plugins-bad gstreamer1.0-libav gstreamer1.0-alsa gstreamer1.0-gl \
+      libegl1 libgles2 libegl-mesa0 libgl1-mesa-dri libgbm1 v4l-utils \
+      libdrm-tests kmscube mesa-utils-bin procps python3 python3-smbc \
+ && rm -rf /var/lib/apt/lists/*
+COPY --from=cog /src/cog/build/platform/drm/libcogplatform-drm.so /usr/lib/aarch64-linux-gnu/cog/modules/
+
+# The Pi's decoders at the top rank, the software ones of H.264 and HEVC below them, and no decoder
+# of VP9 or AV1 (above). WebKit's DMA-BUF video sink off: it shows the HEVC decoder's frames, tiled
+# in columns of 128 bytes (SAND128), as if they were not (all but the first column garbled), while
+# GStreamer's GL upload, which WebKit uses without it, gives Mesa the tiling. Cog's GLES renderer:
+# its modeset one cannot make a frame buffer of v3d's buffers on vc4 (EINVAL), and the screen stays
+# black. The display's mode up to 1080p60: WebKit draws a 4K page too slowly on the Pi's GPU, and
+# its H.264 decoder gives no more than 1080p.
+ENV GST_PLUGIN_PATH=/usr/local/lib/k1-tv/gst \
+    GST_PLUGIN_FEATURE_RANK=v4l2h264dec:MAX,v4l2slh265dec:MAX,avdec_h264:MARGINAL,avdec_h265:MARGINAL,avdec_vp9:NONE,vp9dec:NONE,avdec_av1:NONE,dav1ddec:NONE,av1dec:NONE \
+    WEBKIT_GST_DMABUF_SINK_DISABLED=1 \
+    COG_PLATFORM_NAME=drm \
+    COG_PLATFORM_PARAMS=renderer=gles \
+    COG_PLATFORM_DRM_MODE_MAX=1920x1080@60
+# The sound to the HDMI port the display is on (k1-tv-host.sh: K1_TV_SOUND=vc4hdmiN), put in by
+# k1-tv.sh.
+COPY asound.conf /etc/asound.conf
+COPY k1-check.sh k1-tv.sh remote-keys.py k1-keys.py k1-media.py /usr/local/bin/
+COPY www /usr/local/share/k1-tv/www
+COPY k1-page.js yt-noads.js yt-keys.js /usr/local/share/k1-tv/
+COPY --from=native /src/libk1ext.so /usr/local/lib/k1-tv/ext/
+COPY --from=native /src/libgstk1audiosink.so /usr/local/lib/k1-tv/gst/
+COPY --from=native /src/k1-blank /usr/local/bin/
+CMD ["sh", "/usr/local/bin/k1-tv.sh"]

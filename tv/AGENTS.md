@@ -1,17 +1,18 @@
-# tv/: the HDMI kiosk of the boards and of the kitchen PC
+# tv/: the HDMI kiosk of the boards, the kitchen PC and the Raspberry Pi
 
 The kiosk shows a menu on a board's HDMI display while one is connected, and never the OS console:
 YouTube TV, and a player of the videos on the pools and on the LAN's shares that open as guest
 (ADR-0512). Cog (WPE WebKit) runs straight on DRM, with no compositor, in one container per board,
 and a BLE air-mouse remote drives it (ADR-0510). The kitchen's mini PC, Ubuntu with Intel graphics
-and no pools, runs it too, and suspends itself while nothing plays (ADR-0513). `deploy/install.sh`
-does not install it, and neither the supervisor nor the web UI knows it; an update of UNOS brings a
+and no pools, runs it too, and suspends itself while nothing plays (ADR-0513). A Raspberry Pi 400
+runs it as well, on Raspberry Pi OS without a desktop, driven by its own keyboard too, and never
+suspends (ADR-0521). `deploy/install.sh` does not install it, and neither the supervisor nor the web UI knows it; an update of UNOS brings a
 host that runs it the release's `tv/` (`deploy/kiosk.sh`, ADR-0520). Its
 names in the code and on the hosts are `k1-tv`, after its first board, the BPI-F3 (SpacemiT K1).
 
 ## Files
 
-This folder is the build context of the three images, flat.
+This folder is the build context of the four images, flat.
 
 - Image recipes. `Dockerfile` is the BPI-F3's (K1): Debian 13 with Bianbu 2.3.5's VPU plugin,
   MPP and PowerVR userspace, which `collect-bianbu.sh` and `pick-deps.sh` copy out of Bianbu.
@@ -21,13 +22,19 @@ This folder is the build context of the three images, flat.
   `Dockerfile.x86` is the PC's (Intel graphics): VA-API on Intel's media driver, no AV1 decoder,
   and Cog's DRM platform rebuilt with `cog-drm-rk3588.patch`, `cog-drm-x86-cursor.patch` and
   `cog-drm-buffers.patch`
-  (ADR-0513). The three final stages copy the same kiosk files, and the base images are pinned
+  (ADR-0513). `Dockerfile.bcm2711` is the Raspberry Pi 4's (the Pi 400): Debian's packages alone,
+  H.264 and HEVC decoded by the Pi's V4L2 decoders, WebKit's DMA-BUF video sink off (it garbles
+  the HEVC decoder's tiled frames), no decoder of VP9 or AV1, Cog's GLES renderer, the
+  display's mode up to 1080p60, and Cog's DRM platform rebuilt with
+  `cog-drm-rk3588.patch`, `cog-drm-buffers.patch` and `cog-drm-pi-cursor.patch` (the cursor on the
+  display's CRTC) (ADR-0521). The four final stages copy the same kiosk files, and the base images are pinned
   by tag and digest (ADR-0305). None takes a build argument.
 - In the container:
   - `k1-tv.sh`, the loop: Cog at the menu, or `k1-blank` while the screen is off;
   - `remote-keys.py`, the remote's keymap (OK to Enter, Back to Esc, the mic to Search);
   - `k1-keys.py`, the keys that are not the page's: Home, Back held for 1 s, Power (the host's
-    with `K1_TV_POWER=host`, a PC's), the volume, the air mouse's cursor;
+    with `K1_TV_POWER=host`, a PC's), the volume, the air mouse's cursor; an rc-core device (an
+    HDMI port's CEC, a Raspberry Pi's) is no mouse, here and for `k1-tv.sh`'s cursor (ADR-0521);
   - `k1-blank.c`, every CRTC off while the screen is off;
   - `k1ext.c`, the web process extension that runs `k1-page.js` in every page and, in YouTube,
     `yt-noads.js` (no ads, SponsorBlock) and `yt-keys.js` (the remote's keys, and the answers to
@@ -43,7 +50,8 @@ This folder is the build context of the three images, flat.
     through libsmbclient (`python3-smbc`) under the same rules, names hidden in any case
     (ADR-0512);
   - `asound.conf`, sound to the HDMI card by its name, or to the card and device of
-    `K1_TV_SOUND` (`k1-tv.sh`); `k1-check.sh` prints what the container sees of the board's
+    `K1_TV_SOUND` (`k1-tv.sh`), through alsa-lib's `hdmi` PCM on a Raspberry Pi's card (`vc4hdmi*`),
+    which takes IEC958 subframes only; `k1-check.sh` prints what the container sees of the board's
     decoder, GPU and display.
 - On the host: `k1-tv-host.sh` is installed as `/usr/local/sbin/k1-tv`, run by `k1-tv.service`,
   and `k1-tv-power.rules` as `/etc/udev/rules.d/72-k1-tv-power.rules`. They unbind the
@@ -51,10 +59,15 @@ This folder is the build context of the three images, flat.
   board's device nodes, mount the pools with every folder named `.*`, `apps`, `lost+found`,
   `restore_*` or `restored-*` down to four levels covered by an empty tmpfs (ADR-0511), pass the
   host's address and prefix on its default route's interface as `K1_TV_LAN` (ADR-0512), and keep
-  a remote's Power from powering off the NAS. On a PC (`/dev/dri/by-path/pci-*-card`), the host
+  a remote's Power from powering off the NAS. While the kiosk runs, the console in front is tty63,
+  with its keyboard off, so that no key types into a login or reboots with Ctrl+Alt+Del
+  (ADR-0521). On a PC (`/dev/dri/by-path/pci-*-card`), the host
   script passes the GPU's nodes, the sound card of `K1_TV_PC_SOUND` and `K1_TV_POWER=host`, and
   suspends the host after `K1_TV_SLEEP_AFTER` seconds without a display or `K1_TV_IDLE_SLEEP`
-  seconds with nothing played and no key (ADR-0513).
+  seconds with nothing played and no key (ADR-0513). On a Raspberry Pi
+  (`/dev/dri/by-path/platform-*v3d-render`), it passes the nodes of vc4 and v3d, the H.264
+  decoder, the HEVC decoder with its media controller, and the sound of the HDMI port the
+  display is on (ADR-0521).
 - `pc/`, the PC's host files (ADR-0513), each with the path it is installed as:
   - `pc/k1-tv-local.conf /etc/systemd/system/k1-tv.service.d/local.conf`: the data and videos
     folders, the sound card and the sleep timer's two delays (the kitchen PC's own copy names
@@ -78,10 +91,17 @@ This folder is the build context of the three images, flat.
     (ADR-0516);
   - `pc/90-k1-tv-panic.conf /etc/sysctl.d/90-k1-tv-panic.conf`: a CPU's hard lockup panics, and a
     panic restarts the PC after 10 s (ADR-0516).
+- `pi/`, the Raspberry Pi's host file (ADR-0521), with the path it is installed as:
+  `pi/k1-tv-local.conf /etc/systemd/system/k1-tv.service.d/local.conf`: the data and videos
+  folders on its own disk. It sets no sleep timer: a Pi does not suspend, and its remote's Power,
+  and the Pi 400's own (Fn+F10), turns the screen off, as a board's does, with `k1-tv-power.rules`.
+  A display or cable that gives no EDID gets 1024x768 and no sound; the owner's Pi loads one made
+  by `test-tools/make-edid.py` at boot (`drm.edid_firmware`, its docstring).
 - `test-tools/`, never deployed: `k1key.py` presses keys on an input device, `keylog.py` logs
   what the input devices send, `drm-shot.py` saves the RK3588's primary plane as a PPM, and
   `Dockerfile.shot-x86` builds `k1/shot` from `drm-shot-egl.c`, which saves an i915 display's
-  plane, read through the GPU.
+  plane, read through the GPU; `make-edid.py` writes an EDID of an HDMI sink with stereo sound,
+  for a display that gives none (ADR-0521).
 
 ## On the boards
 
@@ -99,7 +119,9 @@ This folder is the build context of the three images, flat.
   `install -m 0644 k1-tv.service /etc/systemd/system/k1-tv.service`,
   `install -m 0644 k1-tv-power.rules /etc/udev/rules.d/72-k1-tv-power.rules`, then
   `systemctl daemon-reload`, `udevadm control --reload`, `deploy/kiosk.sh apply`, which builds the
-  image, and `systemctl enable --now k1-tv`.
+  image, `systemctl enable --now k1-tv`, and a reboot, after which logind no longer watches the
+  Power of a USB or rc-core input device. Never `udevadm trigger` the input devices: on the Pi,
+  logind then watched them again, and a Power press powered it off (ADR-0521).
 - On 2026-12-03 both boards run the files of the handoff this folder came from: the host script
   and `k1-media.py` of ADR-0511 and ADR-0512 (`K1_TV_LAN`, `python3-smbc`) reach a board with its
   first `kiosk.sh apply`.
@@ -109,16 +131,21 @@ This folder is the build context of the three images, flat.
   folder). It keeps its data in `/srv/k1-tv/data` and has the boards' host script and unit, with the
   files of `pc/` instead of `k1-tv-power.rules`. Those are installed by hand: `kiosk.sh` names the
   ones that differ, its own `local.conf` always among them.
+- The Raspberry Pi 400 has no UNOS either, and is updated the same way, from
+  `Dockerfile.bcm2711`: `sudo /srv/k1-tv/unos/deploy/kiosk.sh update`. It keeps its data in
+  `/srv/k1-tv/data`, its videos in `/srv/k1-tv/videos`, and its images on its SD card, its one
+  disk. It has the boards' host script, unit and `k1-tv-power.rules`, and the file of `pi/`,
+  installed by hand; its first kiosk needs Docker (`docker.io`, `docker-cli`, `docker-buildx`).
 - No script of `scripts/dev/` builds, installs or starts the kiosk. Building its images, running
   its container and installing its host pieces on a board are the owner's actions (ADR-0211),
   and so is running a test tool there.
 - The host pieces are a host-level change: a change to them is done only after a reboot check
-  on each board and on the PC (ADR-0018). A change to an image is checked on the board's display, which no test
+  on each board, on the PC and on the Pi (ADR-0018). A change to an image is checked on the board's display, which no test
   here sees.
 
 ## Rules
 
-- The three recipes build from the same files: a kiosk file goes into every final stage, and so
+- The four recipes build from the same files: a kiosk file goes into every final stage, and so
   does a package that a kiosk file needs, such as `python3-smbc`
   (`supervisor/tests/test_tv_kiosk.py`).
 - The container stays on Docker's bridge network: the kiosk finds the LAN's shares by unicast

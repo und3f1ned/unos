@@ -49,7 +49,8 @@
   `/etc/systemd/system/k1-tv.service` exists. It builds the kiosk image from the commit's `tv/` beside
   the running one, installs the host pieces that differ, restarts the kiosk once, and puts the old
   one back when it does not stay up. A board that keeps Docker's images on its system disk builds
-  nothing. `kiosk.sh update` is for the kitchen PC, which has no UNOS. It never prunes: it removes only
+  nothing; a PC and a Raspberry Pi build on their one disk. `kiosk.sh update` is for the kitchen PC
+  and the Raspberry Pi 400 (ADR-0521), which have no UNOS. It never prunes: it removes only
   `k1/cog` images of its own. A change of `update.sh` itself takes effect from the release after, as
   an update runs the script of the version before.
 - `reset-admin.sh` also runs as root on a user's host: it runs the emergency command line,
