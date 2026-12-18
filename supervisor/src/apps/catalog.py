@@ -257,12 +257,13 @@ LINKWARDEN = PinnedImage(
 )
 LINKWARDEN_POSTGRES = PinnedImage(
     "postgres", "16.16-alpine",
-    "sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d", 465_000_000,
+    "sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93", 476_000_000,
     ("/var/lib/postgresql/data",),
 )
 # The image of each app of one container, by template id (ADR-0410): the publisher's most specific tag
 # for the build (a version, LinuxServer's <version>-ls<build>; never latest, a channel or a branch)
-# and the digest of the index that it named on 2026-11-18, with its estimate where Docker keeps images
+# and the digest of the index that it named on 2026-11-18 (or at a later re-pin, which PROGRESS.md's
+# Log dates), with its estimate where Docker keeps images
 # (four times the compressed layers of its larger image of linux/arm64 and linux/amd64) and the
 # VOLUMEs that its configuration declares. LinuxServer's pins name ghcr.io, which served the same
 # index for each tag on 2026-11-19 as lscr.io did on 2026-11-18 (ADR-0426). Traefik's tag is its
@@ -474,7 +475,7 @@ APP_IMAGES: dict[str, PinnedImage] = {
     ),
     "traefik": PinnedImage(
         "traefik", "v3.7",
-        "sha256:8301d6f60957a422f98918aacf2b01482abde3e74ead3719aabdb7c64045fe28", 222_000_000, (),
+        "sha256:6f1ea4f510932c13f4ee3fbdefcf84973a9bf0a1d9ac077433d8cd8666bfca93", 223_000_000, (),
     ),
     "ollama": PinnedImage(
         "ollama/ollama", "0.40.16",

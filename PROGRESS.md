@@ -905,6 +905,22 @@ Open owner actions:
 
 ## Log
 
+### 2026-12-18: The catalog's Traefik and Linkwarden PostgreSQL pins take the indexes their tags name (apps.pinned-catalog-images)
+
+- The Audit workflow's Catalog image tags job had failed since 2026-12-12 on two tags that their
+  publishers moved, left then because the new images were days old. Both had moved once more by
+  now: `traefik:v3.7` names v3.7.23 (`sha256:6f1ea4f5...`, built 2026-12-17), and
+  `postgres:16.16-alpine`, Linkwarden's database, names a rebuild of PostgreSQL 16.16 on Alpine
+  3.25.1 instead of 3.24.4 (`sha256:e7642ac3...`, built 2026-12-16). The owner chose to pin them
+  now rather than wait a week.
+- Each new index lists the platforms of the old one, linux/riscv64 among them, and the same
+  `VOLUME`s (none for Traefik, `/var/lib/postgresql/data` for PostgreSQL). `disk_bytes`, four times
+  the larger of the amd64 and arm64 images' compressed layers, is 223 MB for Traefik (was 222) and
+  476 MB for PostgreSQL (was 465). An installed Traefik or Linkwarden is offered the update
+  (ADR-0408).
+- `scripts/catalog-platforms.py record` changed only these two keys; then `tags` and `check`
+  passed for all 75 pinned images.
+
 ### 2026-12-18: The HDMI kiosk on a Raspberry Pi 400 (device.kiosk-pi400, ADR-0521)
 
 - The owner asked for the kiosk on a Raspberry Pi 400, driven by its own keyboard as well, and set up
