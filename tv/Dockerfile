@@ -20,7 +20,8 @@ RUN sh /usr/local/bin/collect-bianbu.sh /out
 
 # Built against Debian's WPE WebKit, GStreamer and libdrm, the ones the final stage runs: the web
 # process extension that runs k1-tv's scripts in the pages (k1ext.c: k1-page.js; in YouTube
-# yt-noads.js, no ads and SponsorBlock, and yt-keys.js, the remote's keys), the audio sink that
+# yt-noads.js, no ads and SponsorBlock, yt-keys.js, the remote's keys, and on a Raspberry Pi
+# yt-seek.js, a seek to a keyframe), the audio sink that
 # delays the sound to match the pictures and has the remote's volume (k1audiosink.c), and
 # k1-blank, the display off while the screen is off (the remote's Power).
 FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS native
@@ -78,7 +79,7 @@ ENV LD_LIBRARY_PATH=/opt/bianbu/lib \
 COPY asound.conf /etc/asound.conf
 COPY k1-check.sh k1-tv.sh remote-keys.py k1-keys.py k1-media.py /usr/local/bin/
 COPY www /usr/local/share/k1-tv/www
-COPY k1-page.js yt-noads.js yt-keys.js /usr/local/share/k1-tv/
+COPY k1-page.js yt-noads.js yt-keys.js yt-seek.js /usr/local/share/k1-tv/
 COPY --from=native /src/libk1ext.so /usr/local/lib/k1-tv/ext/
 COPY --from=native /src/libgstk1audiosink.so /usr/local/lib/k1-tv/gst/
 COPY --from=native /src/k1-blank /usr/local/bin/

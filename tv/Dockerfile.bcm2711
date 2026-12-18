@@ -63,19 +63,22 @@ COPY --from=cog /src/cog/build/platform/drm/libcogplatform-drm.so /usr/lib/aarch
 # GStreamer's GL upload, which WebKit uses without it, gives Mesa the tiling. Cog's GLES renderer:
 # its modeset one cannot make a frame buffer of v3d's buffers on vc4 (EINVAL), and the screen stays
 # black. The display's mode up to 1080p60: WebKit draws a 4K page too slowly on the Pi's GPU, and
-# its H.264 decoder gives no more than 1080p.
+# its H.264 decoder gives no more than 1080p. A seek in YouTube to a keyframe (k1ext.c's yt-seek.js):
+# the H.264 decoder is too slow to decode a fragment's frames up to the seek's time before YouTube
+# appends the fragment again (ADR-0522).
 ENV GST_PLUGIN_PATH=/usr/local/lib/k1-tv/gst \
     GST_PLUGIN_FEATURE_RANK=v4l2h264dec:MAX,v4l2slh265dec:MAX,avdec_h264:MARGINAL,avdec_h265:MARGINAL,avdec_vp9:NONE,vp9dec:NONE,avdec_av1:NONE,dav1ddec:NONE,av1dec:NONE \
     WEBKIT_GST_DMABUF_SINK_DISABLED=1 \
     COG_PLATFORM_NAME=drm \
     COG_PLATFORM_PARAMS=renderer=gles \
-    COG_PLATFORM_DRM_MODE_MAX=1920x1080@60
+    COG_PLATFORM_DRM_MODE_MAX=1920x1080@60 \
+    K1_TV_KEYFRAME_SEEK=1
 # The sound to the HDMI port the display is on (k1-tv-host.sh: K1_TV_SOUND=vc4hdmiN), put in by
 # k1-tv.sh.
 COPY asound.conf /etc/asound.conf
 COPY k1-check.sh k1-tv.sh remote-keys.py k1-keys.py k1-media.py /usr/local/bin/
 COPY www /usr/local/share/k1-tv/www
-COPY k1-page.js yt-noads.js yt-keys.js /usr/local/share/k1-tv/
+COPY k1-page.js yt-noads.js yt-keys.js yt-seek.js /usr/local/share/k1-tv/
 COPY --from=native /src/libk1ext.so /usr/local/lib/k1-tv/ext/
 COPY --from=native /src/libgstk1audiosink.so /usr/local/lib/k1-tv/gst/
 COPY --from=native /src/k1-blank /usr/local/bin/

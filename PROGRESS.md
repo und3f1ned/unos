@@ -6,6 +6,8 @@ significant step. Features and their state live in `feature-list.json`, decision
 
 ## Now
 
+- On 2026-12-19 (Log): YouTube on the Raspberry Pi 400 plays a video resumed where another device left
+  it, `device.kiosk-pi400-resume` with ADR-0522: a seek lands on a keyframe, in the Pi's image only.
 - On 2026-12-18 (Log): the HDMI kiosk runs on the owner's Raspberry Pi 400 too, `device.kiosk-pi400`
   with ADR-0521, from `tv/Dockerfile.bcm2711`. Installed and checked on the Pi by hand, reboots
   included; its display gives no EDID, so the Pi loads a 1080p one at boot. The shared host pieces'
@@ -905,6 +907,23 @@ Open owner actions:
 
 ## Log
 
+### 2026-12-19: YouTube on the Raspberry Pi plays a resumed video (device.kiosk-pi400-resume, ADR-0522)
+
+- The owner reported that YouTube on the Pi 400 did not play videos they had started on other
+  devices, while videos from their start played. With the owner's passwordless sudo back on the Pi
+  for this work, the cause was found by hand on its display, with a trace of the page's MediaSource
+  appends and GStreamer's log: the resume is a seek 5.7 s into a 7 s fragment of a 1080p50 video;
+  WebKit 2.48 seeks to the exact time, the Pi's H.264 decoder needs about 5 s for the frames before
+  it, and YouTube appends that fragment again every one or two seconds, each time starting the
+  decode over. The seek never ended: a black screen, the sound card prepared and not running.
+- `tv/yt-seek.js`, loaded by `k1ext.c` when `K1_TV_KEYFRAME_SEEK` is 1 (`Dockerfile.bcm2711` only),
+  reads the keyframes from the fMP4 boxes YouTube appends and moves a seek more than 0.5 s after a
+  keyframe on to the next one, or back to the one before. `fastSeek` was tried first and stalled the
+  same way.
+- Checked on the Pi's display with the script put into the running container: the owner's 58-minute
+  video resumed at 2974 s went on at 2975.34 s and played, with sound; two other partly watched
+  videos resumed; scrubbing forward and back during playback played on.
+- Tests first: the script's tests in `test_tv_kiosk.py` and the gating test failed before it existed.
 ### 2026-12-18: The catalog's Traefik and Linkwarden PostgreSQL pins take the indexes their tags name (apps.pinned-catalog-images)
 
 - The Audit workflow's Catalog image tags job had failed since 2026-12-12 on two tags that their

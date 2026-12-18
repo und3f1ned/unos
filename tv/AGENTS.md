@@ -25,7 +25,8 @@ This folder is the build context of the four images, flat.
   (ADR-0513). `Dockerfile.bcm2711` is the Raspberry Pi 4's (the Pi 400): Debian's packages alone,
   H.264 and HEVC decoded by the Pi's V4L2 decoders, WebKit's DMA-BUF video sink off (it garbles
   the HEVC decoder's tiled frames), no decoder of VP9 or AV1, Cog's GLES renderer, the
-  display's mode up to 1080p60, and Cog's DRM platform rebuilt with
+  display's mode up to 1080p60, YouTube's seeks to a keyframe (`K1_TV_KEYFRAME_SEEK`, ADR-0522),
+  and Cog's DRM platform rebuilt with
   `cog-drm-rk3588.patch`, `cog-drm-buffers.patch` and `cog-drm-pi-cursor.patch` (the cursor on the
   display's CRTC) (ADR-0521). The four final stages copy the same kiosk files, and the base images are pinned
   by tag and digest (ADR-0305). None takes a build argument.
@@ -37,7 +38,8 @@ This folder is the build context of the four images, flat.
     HDMI port's CEC, a Raspberry Pi's) is no mouse, here and for `k1-tv.sh`'s cursor (ADR-0521);
   - `k1-blank.c`, every CRTC off while the screen is off;
   - `k1ext.c`, the web process extension that runs `k1-page.js` in every page and, in YouTube,
-    `yt-noads.js` (no ads, SponsorBlock) and `yt-keys.js` (the remote's keys, and the answers to
+    `yt-noads.js` (no ads, SponsorBlock), `yt-seek.js` on a Raspberry Pi (`K1_TV_KEYFRAME_SEEK`:
+    a seek lands on a keyframe, ADR-0522) and `yt-keys.js` (the remote's keys, and the answers to
     YouTube's capability queries that let it serve more than 1080p30, and no HDR, ADR-0513);
   - `k1audiosink.c`, alsasink with the sound's delay (100 ms, `/data/audio-delay-ms`) and the
     remote's volume, on an element without GstStreamVolume, which playbin would set to the page's
