@@ -6,6 +6,8 @@ significant step. Features and their state live in `feature-list.json`, decision
 
 ## Now
 
+- On 2026-12-20 (Log): the HDMI kiosk shows and plays on a PC with an Intel GPU before Skylake,
+  `device.kiosk-old-intel` with ADR-0524, checked on the owner's spare Celeron N3160 board.
 - On 2026-12-19 (Log): the Raspberry Pi's kiosk no longer loses its sound when the TV comes on,
   `device.kiosk-pi400-hotplug` with ADR-0523: vc4 keeps the display's port connected until a boot.
 - On 2026-12-19 (Log): YouTube on the Raspberry Pi 400 plays a video resumed where another device left
@@ -909,6 +911,39 @@ Open owner actions:
     turning the screen off, and a reboot check.
 
 ## Log
+
+### 2026-12-20: The HDMI kiosk on a PC with an Intel GPU before Skylake (device.kiosk-old-intel, ADR-0524)
+
+- The owner's spare board, a Gigabyte GA-N3160TN (Celeron N3160, HD 400, a Braswell of Gen8), was to run
+  the kiosk beside a Coral and Frigate. The PC's image showed a black screen there. Cog's modeset renderer
+  logged "failed to create framebuffer: Invalid argument" for every frame: WebKit's Y-tiled buffers
+  cannot be scanned out before Skylake. With its GLES renderer, Mesa chose a 10-bit frame (XR30), the
+  display's pipe C logged FIFO underruns, and the screen stayed black, the console's too, until a reboot,
+  which the owner allowed. Mesa's `allow_rgb10_configs=false` gives XR24, and the menu showed.
+- Video: iHD does not run on a Braswell; i965 decodes H.264, HEVC, VP8 and MPEG-2 but not VP9. Without
+  a VP9 decoder YouTube serves H.264, which i965 decodes on the GPU.
+- The fix: `tv/k1-tv.sh` finds an Intel GPU of Gen6 to Gen8 by its PCI ID, before Cog starts, and sets
+  the GLES renderer in 8-bit colour, the display's mode up to 1080p60, `LIBVA_DRIVER_NAME=i965` and VP9's
+  decoders off. `tv/Dockerfile.x86` installs `i965-va-driver`. A GPU of Gen9 or later, the kitchen PC's,
+  keeps everything as before. Asked whether to cap the mode at 1080p60 or run 4K30, the owner chose
+  "1080p60" (in translation), which departs from ADR-0510's 4K.
+- On the N3160's display, `deploy/kiosk.sh apply` of a clone of the branch built and installed the image:
+  the pipe ran 1920x1080@60 with an XR24 frame, Cog logged no failed frame buffer, and YouTube played
+  1080p60 with `i965_drv_video.so` and `libgstva.so` loaded in the web process and the video engine
+  busy.
+- The review in a fresh context found that `0x0a??` also matched Broxton's `0x0a84`, a Gen9: the pattern
+  is `0x0a[0-2]?` now, with tests for it and for the kitchen PC's Jasper Lake, and a test that the choice
+  comes before Cog starts. It also found that the air mouse's cursor could be on the wrong pipe: on the
+  N3160, Cog put it on pipe A's cursor plane while the display was on pipe C, so it never showed. The PC's
+  image now applies the Raspberry Pi's `cog-drm-pi-cursor.patch` too, which takes the cursor plane of the
+  display's CRTC. On the N3160, with the image of the branch's last commit and a test mouse (uinput), Cog's
+  cursor was on pipe C's cursor plane, visible, and moved with the mouse, and the menu still followed the
+  keys.
+- A load test there, at the owner's request: YouTube played 1080p60 in the kiosk while the official
+  Frigate 0.18.2 (i965, the Coral) ran 2 to 8 cameras of a Hikvision-like pair of streams, recorded on
+  detections only. YouTube dropped no frame at any count, and the video engine stayed under 20 % busy.
+  The CPU was the limit: with a person in view on every camera half the time, Frigate skipped no frame
+  at 2 cameras and up to half of them at 8 (CPU 93 %, the cores at 80 C).
 
 ### 2026-12-19: the Raspberry Pi's kiosk keeps its sound when the TV comes on (device.kiosk-pi400-hotplug, ADR-0523)
 

@@ -566,6 +566,7 @@ and this index, and `make check-fast` runs it.
 | [0521](0521-the-kiosk-also-runs-on-a-raspberry-pi-4-from-dockerfile-bcm2711-with-the-pis-own-decoders.md) | The kiosk also runs on a Raspberry Pi 4, from Dockerfile.bcm2711, with the Pi's own decoders | accepted | 2026-12-18 |
 | [0522](0522-on-a-raspberry-pi-a-seek-in-youtube-lands-on-a-keyframe.md) | On a Raspberry Pi, a seek in YouTube lands on a keyframe | accepted | 2026-12-19 |
 | [0523](0523-on-a-raspberry-pi-the-kiosks-hdmi-port-stays-connected-and-its-hot-plug-is-ignored.md) | On a Raspberry Pi, the kiosk's HDMI port stays connected and its hot plug is ignored | accepted | 2026-12-19 |
+| [0524](0524-on-an-intel-gpu-before-skylake-the-kiosk-draws-with-cogs-gles-renderer-in-8-bit-colour-at-1080p-and-decodes-h264-on-i965.md) | On an Intel GPU before Skylake, the kiosk draws with Cog's GLES renderer in 8-bit colour at 1080p and decodes H.264 on i965 | accepted | 2026-12-19 |
 
 ## Testing
 

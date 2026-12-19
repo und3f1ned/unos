@@ -12,6 +12,11 @@ features (SMB access per user and per share, volumes, copy and move in the file
 manager, encrypted backup uploads, health checks, CI checks).
 
 ### Added
+- **The HDMI kiosk on a PC with an Intel GPU before Skylake** (ADR-0524), such as a Celeron N3160's
+  HD 400 (Gen6 to Gen8): the kiosk's loop finds such a GPU and has Cog draw with its GLES renderer in
+  8-bit colour, at the display's mode up to 1080p60, decodes on VA-API's i965 driver, which the
+  PC's image now installs, and lists no VP9 decoder, so that YouTube serves H.264. Before, the screen
+  stayed black and every video was decoded in software. Newer GPUs keep their settings.
 - **The HDMI kiosk on a Raspberry Pi 4** (ADR-0521), such as the Pi 400, on Raspberry Pi OS Lite,
   driven by its own keyboard as well as a remote: `tv/Dockerfile.bcm2711`, from Debian's packages,
   decodes H.264 and HEVC with the Pi's own decoders, without WebKit's DMA-BUF video sink, which

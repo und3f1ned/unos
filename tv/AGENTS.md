@@ -20,9 +20,11 @@ This folder is the build context of the four images, flat.
   each pinned by its commit, and Cog's DRM platform rebuilt with `cog-drm-rk3588.patch` and
   `cog-drm-buffers.patch` (ADR-0518).
   `Dockerfile.x86` is the PC's (Intel graphics): VA-API on Intel's media driver, no AV1 decoder,
-  and Cog's DRM platform rebuilt with `cog-drm-rk3588.patch`, `cog-drm-x86-cursor.patch` and
-  `cog-drm-buffers.patch`
-  (ADR-0513). `Dockerfile.bcm2711` is the Raspberry Pi 4's (the Pi 400): Debian's packages alone,
+  and Cog's DRM platform rebuilt with `cog-drm-rk3588.patch`, `cog-drm-x86-cursor.patch`,
+  `cog-drm-buffers.patch` and `cog-drm-pi-cursor.patch` (the cursor on the display's CRTC)
+  (ADR-0513, ADR-0524); for a GPU before Skylake (Gen6 to Gen8, a Celeron N3160's HD 400), `k1-tv.sh` picks
+  VA-API on i965, Cog's GLES renderer in 8-bit colour, the display's mode up to 1080p60 and no
+  VP9 decoder, so that YouTube serves H.264 (ADR-0524). `Dockerfile.bcm2711` is the Raspberry Pi 4's (the Pi 400): Debian's packages alone,
   H.264 and HEVC decoded by the Pi's V4L2 decoders, WebKit's DMA-BUF video sink off (it garbles
   the HEVC decoder's tiled frames), no decoder of VP9 or AV1, Cog's GLES renderer, the
   display's mode up to 1080p60, YouTube's seeks to a keyframe (`K1_TV_KEYFRAME_SEEK`, ADR-0522),
@@ -31,7 +33,8 @@ This folder is the build context of the four images, flat.
   display's CRTC) (ADR-0521). The four final stages copy the same kiosk files, and the base images are pinned
   by tag and digest (ADR-0305). None takes a build argument.
 - In the container:
-  - `k1-tv.sh`, the loop: Cog at the menu, or `k1-blank` while the screen is off;
+  - `k1-tv.sh`, the loop: Cog at the menu, or `k1-blank` while the screen is off, with the
+    settings of an Intel GPU before Skylake when the host has one (ADR-0524);
   - `remote-keys.py`, the remote's keymap (OK to Enter, Back to Esc, the mic to Search);
   - `k1-keys.py`, the keys that are not the page's: Home, Back held for 1 s, Power (the host's
     with `K1_TV_POWER=host`, a PC's), the volume, the air mouse's cursor; an rc-core device (an

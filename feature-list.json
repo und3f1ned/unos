@@ -6301,6 +6301,26 @@
         "ADR-0521"
       ],
       "notes": "Found on the owner's Pi 400 on 2026-12-19 (PROGRESS.md Log): the port in DVI mode after a screen turned on. The host script, installed on the Pi by hand, set the parameter after a reboot on 2026-12-19, and both steps passed: the sound stayed through the TV's off and on and the screen's, the port in HDMI mode. Only the Pi's branch of start() changes: the boards and the PC take the same host script with a release."
+    },
+    {
+      "id": "device.kiosk-old-intel",
+      "category": "device",
+      "description": "The HDMI kiosk shows and plays on a PC with an Intel GPU before Skylake (Gen6 to Gen8, such as a Celeron N3160's HD 400): k1-tv.sh picks Cog's GLES renderer in 8-bit colour, the display's mode up to 1080p60, VA-API on i965 (installed beside Intel's media driver) and no VP9 decoder, so that YouTube serves H.264; the PC's Cog puts its cursor on the display's CRTC",
+      "steps": [
+        "On the N3160 with a 4K display, deploy/kiosk.sh apply of the branch's clone builds the image and restarts the kiosk; the menu shows on the display at 1080p60, from an 8-bit buffer (XR24 in i915's display_info), and Cog logs no failed frame buffer",
+        "YouTube plays a video: the web process has i965_drv_video.so and libgstva.so loaded and no libgstlibav.so, and the GPU's video engine (vcs0 in i915_engine_info) is busy while it plays",
+        "With a mouse (the air mouse, or a uinput test mouse), Cog's cursor is on the cursor plane of the display's pipe (pipe C on the N3160) and moves with it, and the menu still follows the keys",
+        "On a GPU of Gen9 or later (the kitchen PC), nothing changes: the choice of supervisor/tests/test_tv_kiosk.py leaves every setting as the image has it"
+      ],
+      "verified_by": [
+        "supervisor/tests/test_tv_kiosk.py"
+      ],
+      "passes": true,
+      "adr": [
+        "ADR-0524",
+        "ADR-0513"
+      ],
+      "notes": "Found on the owner's N3160 on 2026-12-19 (PROGRESS.md Log): a black screen with the modeset renderer (no frame buffer of a Y-tiled buffer) and with a 10-bit GLES frame (FIFO underruns, black until a reboot), and software decoding (iHD does not know Braswell). An image change only: the host pieces stay."
     }
   ]
 }
