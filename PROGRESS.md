@@ -922,7 +922,12 @@ Open owner actions:
   same way.
 - Checked on the Pi's display with the script put into the running container: the owner's 58-minute
   video resumed at 2974 s went on at 2975.34 s and played, with sound; two other partly watched
-  videos resumed; scrubbing forward and back during playback played on.
+  videos resumed; scrubbing forward and back during playback played on. Then on the image built on
+  the Pi by `deploy/kiosk.sh apply` from a clone of the branch (ef78190): a video from its start
+  played, a scrub of 21 minutes forward played on, and that video resumed at about 21:40 and played,
+  as did two other partly watched ones. Once, a reopened video stayed on YouTube's grey placeholder
+  of the player page, with no player response logged for it; reopened, the videos played. The Pi
+  keeps the branch's image, the one this change merges.
 - Tests first: the script's tests in `test_tv_kiosk.py` and the gating test failed before it existed.
 - A review in a fresh context (ADR-0017) found seven points, all fixed with a test that failed
   before: several fragments in one append gave one keyframe; a `moof` cut off by an append's end

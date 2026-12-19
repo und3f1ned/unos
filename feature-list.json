@@ -6282,7 +6282,7 @@
         "ADR-0521",
         "ADR-0510"
       ],
-      "notes": "Prototyped on the owner's Pi 400 on 2026-12-19 with the script put into the running container's yt-keys.js (PROGRESS.md Log); the image built from the branch is still to be checked there."
+      "notes": "Prototyped on the owner's Pi 400 on 2026-12-19 with the script put into the running container, then checked on the image built there by deploy/kiosk.sh apply from a clone of the branch (PROGRESS.md Log): steps 1 and 2 passed (a resume at about 21:40 of a 1080p50 video, a video from its start, a scrub of 21 minutes forward). Open: step 3 on the boards and the kitchen PC, with the release that has it (supervisor/tests/test_tv_kiosk.py checks that only Dockerfile.bcm2711 sets K1_TV_KEYFRAME_SEEK)."
     }
   ]
 }
