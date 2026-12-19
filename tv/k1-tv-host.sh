@@ -6,7 +6,8 @@
 #                       bring a console with its keyboard off to the front (tty63)
 #   k1-tv console-on    bind it again, and bring back tty1
 #   k1-tv watch         every 2 s: HDMI connected starts the container, disconnected stops it (another
-#                       port connected instead starts it again);
+#                       port connected instead starts it again; on a Raspberry Pi, the port it started
+#                       on stays connected until a boot);
 #                       a container that exits while connected, or input devices that change
 #                       (a remote's dongle plugged in), start it again; on a PC, no display (K1_TV_SLEEP_AFTER)
 #                       or nothing played and no key (K1_TV_IDLE_SLEEP) for that long suspends the host
@@ -22,6 +23,7 @@ MEDIA=${K1_TV_MEDIA:-/mnt/pools}  # the videos: read-only in the player, without
 MEDIA=${MEDIA%/}
 BY=/dev/dri/by-path
 V4L=/sys/class/video4linux  # the video devices: a Raspberry Pi's decoders
+VC4_HOTPLUG=/sys/module/vc4/parameters/force_hotplug  # a Raspberry Pi's HDMI ports kept connected, a bit each
 # A PC's (k1-tv.service.d), with nobody logged in (an SSH session): no display connected for
 # SLEEP_AFTER seconds (unplugged, the TV's mains off), or nothing played (no sound card's PCM
 # running) and no key or move of a remote (k1-keys.py: $DATA/input) for IDLE_SLEEP seconds, and the
@@ -99,7 +101,7 @@ hidden() {
 }
 
 start() {
-  local disp gpu render port n m sound _
+  local disp gpu render port n m sound bits conn _
   hidden || return 1
   if [ -e /dev/mpp_service ]; then
     # The RK3588 (the BPI-W3): the display's nodes, the Mali GPU (kbase, with its firmware built
@@ -133,8 +135,17 @@ start() {
           for m in "$n"/device/media*; do [ -e "$m" ] && set -- "$@" --device "/dev/${m##*/}"; done ;;
       esac
     done
-    port=$(connected); port=${port%/status}; port=${port##*HDMI-A-}
+    conn=$(connected); port=${conn%/status}; port=${port##*HDMI-A-}
     set -- "$@" -e K1_TV_SOUND=vc4hdmi$((${port:-1} - 1))
+    # vc4 keeps that port connected until a boot and ignores its hot plug (ADR-0523). A TV that
+    # drops the hot plug for a moment, as it comes on, has vc4 forget the port's EDID with it, and
+    # a modeset then (the screen turned on) puts the port in DVI mode, which carries no sound, until
+    # the next modeset. The port is probed at once after: a hot plug that came back between the
+    # check and the write, ignored, would leave it disconnected.
+    if [ -n "$conn" ] && bits=$(cat "$VC4_HOTPLUG" 2>/dev/null); then
+      { echo $((bits | 1 << (port - 1))) > "$VC4_HOTPLUG" && echo detect > "$conn"; } 2>/dev/null ||
+        log "cannot keep HDMI-A-$port connected"
+    fi
   else
     # The K1 (the BPI-F3). The GPU's primary node read-only: WebKit needs to see it with the
     # render node, and Cog, unable to open it, takes the display's node.

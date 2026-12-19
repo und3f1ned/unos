@@ -1281,14 +1281,20 @@ def test_a_pc_gets_its_gpus_nodes_its_sound_card_and_leaves_power_to_the_host():
 
 
 @pytest.mark.skipif(RK3588, reason="the RK3588's branch comes first, where /dev/mpp_service is")
-@pytest.mark.parametrize("port, card", [("1", "vc4hdmi0"), ("2", "vc4hdmi1")])
+@pytest.mark.parametrize("port, card, forced, kept", [("1", "vc4hdmi0", "0", "1"), ("2", "vc4hdmi1", "1", "3")])
 def test_a_raspberry_pi_gets_its_display_gpu_and_decoders_and_the_sound_of_its_port(fake_host, media_root, tmp_path,
-                                                                                    port, card):
+                                                                                    port, card, forced, kept):
     # start() on a fake of a Pi 400's nodes (ADR-0521): the DRM nodes of vc4 and v3d, and of its video
     # devices the two decoders, not the codec's encoders and ISPs: the H.264 one (stateful) alone, the
-    # HEVC one (stateless) with the media controller it takes its requests through
+    # HEVC one (stateless) with the media controller it takes its requests through. The port stays
+    # connected until a boot, its hot plug ignored, beside a port kept so before, and is probed
+    # again at once (ADR-0523).
     env, calls = fake_host
     by_path, v4l = tmp_path / "by-path", tmp_path / "video4linux"
+    hotplug, status = tmp_path / "force_hotplug", tmp_path / f"card1-HDMI-A-{port}" / "status"
+    hotplug.write_text(f"{forced}\n")
+    status.parent.mkdir()
+    status.write_text("connected\n")
     by_path.mkdir()
     for node in ("platform-fec00000.v3d-card", "platform-fec00000.v3d-render", "platform-gpu-card"):
         (by_path / node).write_text("")
@@ -1297,8 +1303,9 @@ def test_a_raspberry_pi_gets_its_display_gpu_and_decoders_and_the_sound_of_its_p
                                ("video19", "rpi-hevc-dec", "media0"), ("video31", "bcm2835-codec-encode_image", "media3")):
         (v4l / video / "device" / media).mkdir(parents=True)
         (v4l / video / "name").write_text(f"{name}\n")
-    script = (f'. "$1" && BY={shlex.quote(str(by_path))} V4L={shlex.quote(str(v4l))} && '
-              f'connected() {{ echo /sys/class/drm/card1-HDMI-A-{port}/status; }} && start')
+    script = (f'. "$1" && BY={shlex.quote(str(by_path))} V4L={shlex.quote(str(v4l))} '
+              f'VC4_HOTPLUG={shlex.quote(str(hotplug))} && '
+              f'connected() {{ echo {shlex.quote(str(status))}; }} && start')
 
     done = subprocess.run(["bash", "-c", script, "test", str(HOST_SCRIPT)],
                           env={**env, "K1_TV_MEDIA": str(media_root), "K1_TV_DATA": str(tmp_path / "data")},
@@ -1313,6 +1320,47 @@ def test_a_raspberry_pi_gets_its_display_gpu_and_decoders_and_the_sound_of_its_p
         "-e", f"K1_TV_SOUND={card}"]
     # Power turns the screen off, as on the boards: a Pi does not suspend.
     assert "K1_TV_POWER=host" not in run
+    assert hotplug.read_text() == f"{kept}\n"
+    assert status.read_text() == "detect\n"
+    assert done.stdout == ""
+
+
+@pytest.mark.skipif(RK3588, reason="the RK3588's branch comes first, where /dev/mpp_service is")
+@pytest.mark.parametrize("case", ["no port", "no parameter", "not root"])
+def test_a_raspberry_pi_keeps_no_port_connected_that_it_cannot(fake_host, media_root, tmp_path, case):
+    # No port found connected (the hot plug dropped since watch saw it) keeps none, rather than
+    # HDMI-A-1 for good; a kernel without vc4's parameter is left alone; a write that fails is
+    # logged, and the kiosk starts all the same (ADR-0523).
+    if case == "not root" and os.geteuid() == 0:
+        pytest.skip("root writes a read-only file")
+    env, calls = fake_host
+    by_path, hotplug = tmp_path / "by-path", tmp_path / "force_hotplug"
+    by_path.mkdir()
+    (by_path / "platform-fec00000.v3d-render").write_text("")
+    status = tmp_path / "card1-HDMI-A-1" / "status"
+    status.parent.mkdir()
+    status.write_text("connected\n")
+    if case != "no parameter":
+        hotplug.write_text("0\n")
+    if case == "not root":
+        hotplug.chmod(0o444)
+    found = "" if case == "no port" else shlex.quote(str(status))
+    script = (f'. "$1" && BY={shlex.quote(str(by_path))} V4L={shlex.quote(str(tmp_path / "none"))} '
+              f'VC4_HOTPLUG={shlex.quote(str(hotplug))} && connected() {{ echo {found}; }} && start')
+
+    done = subprocess.run(["bash", "-c", script, "test", str(HOST_SCRIPT)],
+                          env={**env, "K1_TV_MEDIA": str(media_root), "K1_TV_DATA": str(tmp_path / "data")},
+                          capture_output=True, text=True, timeout=30)
+
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert "K1_TV_SOUND=vc4hdmi0" in _calls(calls)[1]
+    assert done.stderr == ""
+    assert status.read_text() == "connected\n"
+    if case == "no parameter":
+        assert not hotplug.exists() and done.stdout == ""
+    else:
+        assert hotplug.read_text() == "0\n"
+        assert done.stdout == ("k1-tv: cannot keep HDMI-A-1 connected\n" if case == "not root" else "")
 
 
 def _watch(tmp_path: Path, env: dict[str, str], overrides: str = "", sleeps: int = 60) -> tuple[str, list[str]]:
