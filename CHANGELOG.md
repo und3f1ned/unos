@@ -622,6 +622,13 @@ manager, encrypted backup uploads, health checks, CI checks).
   Disconnected line and the sidebar's Connected / Not connected line are gone (ADR-0438). A scrub,
   a balance or a disk's removal that runs shows a pulsing dot in place of a spinner.
 
+### Fixed
+- **YouTube on the Raspberry Pi plays a video resumed where another device left it** (ADR-0522).
+  Such a video starts with a seek between two keyframes, and the Pi's H.264 decoder needed seconds
+  to decode up to it while YouTube appended the fragment again, so the seek never ended and the
+  screen stayed black. On the Pi, `tv/yt-seek.js` now moves a seek more than 0.5 s after a keyframe
+  on to the next keyframe, or back to the one before for a seek back or in the last fragment.
+
 ### Security
 - The web UI's image takes Alpine's security fixes at its build, over the packages of its Caddy base:
   busybox and OpenSSL were the ones behind (ADR-0517).

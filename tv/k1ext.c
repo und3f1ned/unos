@@ -4,7 +4,9 @@
  *    The messages of k1-keys.py (the sound's level) come through /tmp/k1-tv/osd: when the file
  *    changes, it goes to k1Osd in every page of this process;
  *  - yt-noads.js (no ads, SponsorBlock) in every frame of YouTube's pages, so that its JSON.parse
- *    is the one the page gets, and yt-keys.js (the remote's keys) in their main frame. */
+ *    is the one the page gets, and yt-keys.js (the remote's keys) in their main frame;
+ *  - yt-seek.js, a seek to a keyframe, in YouTube's main frame when K1_TV_KEYFRAME_SEEK is 1, as
+ *    on a Raspberry Pi (Dockerfile.bcm2711, ADR-0522). */
 #include <wpe/webkit-web-process-extension.h>
 
 #ifndef SCRIPT_DIR
@@ -13,7 +15,7 @@
 #define OSD_DIR "/tmp/k1-tv"
 #define OSD_NAME "osd"
 
-static char *page_js, *noads_js, *keys_js;
+static char *page_js, *noads_js, *keys_js, *seek_js;
 static GPtrArray *pages;  /* WebKitWebPage, weak */
 static GFileMonitor *osd_monitor;
 
@@ -80,8 +82,10 @@ window_object_cleared (WebKitScriptWorld *world, WebKitWebPage *page, WebKitFram
         run (ctx, page_js, "k1-tv:k1-page.js", uri);
     if (youtube)
         run (ctx, noads_js, "k1-tv:yt-noads.js", uri);
-    if (youtube && main)
+    if (youtube && main) {
         run (ctx, keys_js, "k1-tv:yt-keys.js", uri);
+        run (ctx, seek_js, "k1-tv:yt-seek.js", uri);
+    }
     g_object_unref (ctx);
 }
 
@@ -151,6 +155,8 @@ webkit_web_process_extension_initialize (WebKitWebProcessExtension *extension)
     page_js = load ("k1-page.js");
     noads_js = load ("yt-noads.js");
     keys_js = load ("yt-keys.js");
+    if (g_strcmp0 (g_getenv ("K1_TV_KEYFRAME_SEEK"), "1") == 0)
+        seek_js = load ("yt-seek.js");
     pages = g_ptr_array_new ();
     g_signal_connect (extension, "page-created", G_CALLBACK (page_created), NULL);
     g_signal_connect (webkit_script_world_get_default (), "window-object-cleared",

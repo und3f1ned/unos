@@ -66,7 +66,7 @@ ENV GST_PLUGIN_PATH=/usr/local/lib/k1-tv/gst \
 COPY asound.conf /etc/asound.conf
 COPY k1-check.sh k1-tv.sh remote-keys.py k1-keys.py k1-media.py /usr/local/bin/
 COPY www /usr/local/share/k1-tv/www
-COPY k1-page.js yt-noads.js yt-keys.js /usr/local/share/k1-tv/
+COPY k1-page.js yt-noads.js yt-keys.js yt-seek.js /usr/local/share/k1-tv/
 COPY --from=native /src/libk1ext.so /usr/local/lib/k1-tv/ext/
 COPY --from=native /src/libgstk1audiosink.so /usr/local/lib/k1-tv/gst/
 COPY --from=native /src/k1-blank /usr/local/bin/

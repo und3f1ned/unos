@@ -6263,6 +6263,26 @@
         "ADR-0211"
       ],
       "notes": "Built and installed on the owner's Pi 400 by hand on 2026-12-18 (PROGRESS.md Log): Raspberry Pi OS Lite 64-bit on Debian 13, kernel 6.18, Docker from Debian, the image k1/cog:latest built on the Pi from tv/Dockerfile.bcm2711, the host script, unit, 72-k1-tv-power.rules and tv/pi/'s drop-in installed, /srv/k1-tv/{data,videos}. Checked on its display: step 1 (the menu, the keyboard, tty63 with K_OFF through a getty restart, Fn+F10 turning the screen off and on after a boot), step 2 (H.264 by bcm2835-codec at about 15% of a core, 8-bit HEVC by rpi-hevc-dec at about 22%, both with a correct picture; 10-bit HEVC does not play, ADR-0521), step 3 (YouTube TV as a guest, Big Buck Bunny through the H.264 decoder at about 38%), step 6 without a mouse only (no cursor; no mouse to plug in). Open: step 4 (no guest share on the Pi's LAN), step 5 (the owner's display gives no EDID, and vc4 drives such a display as DVI, without sound; with an EDID forced through debugfs the port ran as HDMI and the owner heard a test video's sound, and the Pi now loads a 1080p one from tv/test-tools/make-edid.py at boot through drm.edid_firmware, with which YouTube played 1080p; a display with its own EDID is still to see), step 6 with a mouse, step 8 (the boards and the PC, with the release). Step 7 passed: three reboots, the menu back each time, 1080p from the EDID, logind watching no input device, Power from the keyboard and CEC turning the screen off and on."
+    },
+    {
+      "id": "device.kiosk-pi400-resume",
+      "category": "device",
+      "description": "On the Raspberry Pi's kiosk, YouTube plays a video resumed where another device left it: a seek lands on a keyframe (tv/yt-seek.js, run by k1ext.c when K1_TV_KEYFRAME_SEEK is 1, set by tv/Dockerfile.bcm2711 only)",
+      "steps": [
+        "On the Pi, a YouTube video resumed deep into one of its fragments starts playing within a few seconds, at the next keyframe, with sound",
+        "A video from its start still plays, and a seek forward and back with the arrows during playback plays on",
+        "The BPI-F3, the BPI-W3 and the kitchen PC do not run yt-seek.js"
+      ],
+      "verified_by": [
+        "supervisor/tests/test_tv_kiosk.py"
+      ],
+      "passes": false,
+      "adr": [
+        "ADR-0522",
+        "ADR-0521",
+        "ADR-0510"
+      ],
+      "notes": "Prototyped on the owner's Pi 400 on 2026-12-19 with the script put into the running container, then checked on the image built there by deploy/kiosk.sh apply from a clone of the branch (PROGRESS.md Log): steps 1 and 2 passed (a resume at about 21:40 of a 1080p50 video, a video from its start, a scrub of 21 minutes forward). Open: step 3 on the boards and the kitchen PC, with the release that has it (supervisor/tests/test_tv_kiosk.py checks that only Dockerfile.bcm2711 sets K1_TV_KEYFRAME_SEEK)."
     }
   ]
 }

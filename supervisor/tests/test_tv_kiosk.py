@@ -28,7 +28,9 @@
 - k1audiosink.c is read as text: the remote's level is on an element that playbin does not take
   for the page's volume.
 - yt-keys.js's answers to YouTube's capability queries, HDR's refused, run with node, in a stand-in
-  of the page's window: without node the tests skip.
+  of the page's window: without node the tests skip. So does yt-seek.js, the Raspberry Pi's seek
+  of YouTube to a keyframe (ADR-0522), in a stand-in of a media element and its MediaSource, fed
+  fMP4 boxes made here; that only the Pi's image runs it is read from k1ext.c and the recipes.
 - test-tools/make-edid.py's EDIDs, for a display that gives none (ADR-0521), are parsed here.
 
 Nothing here runs a container, Cog or the boards' hardware: those are the device's (ADR-0018).
@@ -1912,6 +1914,280 @@ def test_mediaCapabilities_answers_like_isTypeSupported():
 
 def test_a_browser_with_mediaCapabilities_keeps_its_own():
     assert _yt([["own", None], ["type", "video/webm; width=99999"]], with_caps=True) == [True, False]
+
+
+# yt-seek.js, with node (ADR-0522)
+
+# Runs yt-seek.js in a stand-in of the page: one media element, MediaSources made into blob: URLs,
+# whose SourceBuffers only count their appends, and the steps of argv[3]; prints each time set on
+# the element, by the page or by the script. A set starts a seek, which ends with a seeked event.
+SEEK_RUNNER = r"""
+const vm = require('node:vm');
+const fs = require('node:fs');
+const [, script, stepsJson] = process.argv;
+const ctx = vm.createContext({ console });
+vm.runInContext(`
+  globalThis.window = globalThis;
+  const seen = {};
+  globalThis.document = { addEventListener(type, f) { (seen[type] ||= []).push(f); } };
+  globalThis.fire = (type, target) => (seen[type] || []).forEach(f => f({ target }));
+  globalThis.URL = { made: 0, createObjectURL(object) { return 'blob:https://www.youtube.com/' + ++this.made; } };
+  globalThis.HTMLMediaElement = class {
+    constructor(src) { this.now = 0; this.sets = []; this.currentSrc = src; this.ranges = []; this.readyState = 1; this.seeking = false; }
+    get buffered() { const r = this.ranges; return { length: r.length, start: i => r[i][0], end: i => r[i][1] }; }
+  };
+  Object.defineProperty(HTMLMediaElement.prototype, 'currentTime', { configurable: true,
+    get() { return this.now; }, set(v) { this.now = Number(v); this.sets.push(this.now); this.seeking = true; } });
+  globalThis.SourceBuffer = class {
+    constructor() { this.timestampOffset = 0; this.ends = []; this.appends = 0; }
+    appendBuffer(data) { this.appends += 1; }
+    addEventListener(type, f) { if (type === 'updateend') this.ends.push(f); }
+  };
+  globalThis.MediaSource = class {
+    constructor() { this.seen = {}; this.readyState = 'open'; }
+    addSourceBuffer(type) { return new SourceBuffer(); }
+    addEventListener(type, f) { (this.seen[type] ||= []).push(f); }
+    fire(type, state) { this.readyState = state; (this.seen[type] || []).forEach(f => f()); }
+  };
+`, ctx);
+vm.runInContext(fs.readFileSync(script, 'utf8'), ctx);
+ctx.steps = JSON.parse(stepsJson);
+vm.runInContext(`
+  let el = null;
+  const sources = [], buffers = [];
+  for (const [kind, a, b] of steps) {
+    if (kind === 'element') el = new HTMLMediaElement(a);
+    else if (kind === 'source') sources.push(new MediaSource());
+    else if (kind === 'attach') el.currentSrc = URL.createObjectURL(sources[a]);
+    else if (kind === 'buffer') buffers.push(sources[a].addSourceBuffer(b));
+    else if (kind === 'offset') buffers[a].timestampOffset = b;
+    else if (kind === 'append') buffers[a].appendBuffer(Uint8Array.from(b.match(/../g) || [], h => parseInt(h, 16)));
+    else if (kind === 'buffered') el.ranges = a;
+    else if (kind === 'updateend') buffers[a].ends.forEach(f => f());
+    else if (kind === 'end') sources[a].fire('sourceended', 'ended');
+    else if (kind === 'close') sources[a].fire('sourceclose', 'closed');
+    else if (kind === 'play') el.now = a;
+    else if (kind === 'seek') el.currentTime = a;
+    else if (kind === 'seeked') { if (a !== 'stale') el.seeking = false; if (a !== 'missed') fire('seeked', el); }
+  }
+  globalThis.out = JSON.stringify({ sets: el.sets, appends: buffers.map(sb => sb.appends) });
+`, ctx);
+process.stdout.write(ctx.out);
+"""
+
+VIDEO = 'video/mp4; codecs="avc1.64002A"'
+AUDIO = 'audio/mp4; codecs="mp4a.40.2"'
+NON_SYNC = 0x10000  # sample_is_non_sync_sample
+
+
+def _box(kind: str, *parts: bytes) -> bytes:
+    body = b"".join(parts)
+    return struct.pack(">I", 8 + len(body)) + kind.encode() + body
+
+
+def _init(timescale: int, version: int = 0) -> str:
+    """An fMP4 init segment of one track: ftyp, then moov with its trak's mdhd."""
+    if version:
+        mdhd = _box("mdhd", bytes([1, 0, 0, 0]), struct.pack(">QQIQ", 0, 0, timescale, 0), bytes(4))
+    else:
+        mdhd = _box("mdhd", bytes(4), struct.pack(">IIII", 0, 0, timescale, 0), bytes(4))
+    moov = _box("moov", _box("mvhd", bytes(100)), _box("trak", _box("tkhd", bytes(84)), _box("mdia", mdhd)))
+    return (_box("ftyp", b"iso5", bytes(4)) + moov).hex()
+
+
+def _fragment(start: float, timescale: int, offset: int = 0, version: int = 1, layout: str = "each",
+              sync: bool = True) -> bytes:
+    """A media fragment of three samples whose decode starts at `start` and whose first sample
+    shows `offset` ticks later (trun's composition offset), as YouTube's H.264 fragments do. The
+    samples' flags are each sample's own (`each`), or the first sample's in trun over tfhd's
+    default of a non-sync sample (`first`)."""
+    base = round(start * timescale)
+    first = 0 if sync else NON_SYNC
+    if version:
+        tfdt = _box("tfdt", bytes([1, 0, 0, 0]), struct.pack(">Q", base))
+    else:
+        tfdt = _box("tfdt", bytes(4), struct.pack(">I", base))
+    if layout == "each":  # data offset; each sample's duration, size, flags and offset
+        tfhd = _box("tfhd", struct.pack(">II", 0x020000, 1))
+        samples = b"".join(struct.pack(">IIII", 512, 300, flags, offset) for flags in (first, NON_SYNC, NON_SYNC))
+        trun = _box("trun", struct.pack(">III", version << 24 | 0x1 | 0x100 | 0x200 | 0x400 | 0x800, 3, 0), samples)
+    else:  # data offset and the first sample's flags; each sample's duration, size and offset
+        tfhd = _box("tfhd", struct.pack(">III", 0x020020, 1, NON_SYNC))
+        samples = b"".join(struct.pack(">III", 512, 300, offset) for _ in range(3))
+        trun = _box("trun", struct.pack(">IIII", version << 24 | 0x1 | 0x4 | 0x100 | 0x200 | 0x800, 3, 0, first), samples)
+    moof = _box("moof", _box("mfhd", bytes(8)), _box("traf", tfhd, tfdt, trun))
+    return moof + _box("mdat", bytes(900))
+
+
+def _seek(steps: list) -> dict:
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node is not installed")
+    done = subprocess.run([node, "-e", SEEK_RUNNER, str(TV / "yt-seek.js"), json.dumps(steps)],
+                          capture_output=True, text=True, timeout=60)
+    assert done.returncode == 0, done.stderr
+    return json.loads(done.stdout)
+
+
+def _youtube(version: int = 0) -> list:
+    """A YouTube player's start: its MediaSource with a video and a sound SourceBuffer, and their
+    init segments, the video's in a timescale of 12800, the sound's of 44100."""
+    return [["element", ""], ["source"], ["attach", 0], ["buffer", 0, VIDEO], ["buffer", 0, AUDIO],
+            ["append", 0, _init(12800, version)], ["append", 1, _init(44100)]]
+
+
+def _appends(*starts: float, buffer: int = 0) -> list:
+    return [["append", buffer, _fragment(start, 12800, 256).hex()] for start in starts]
+
+
+def test_a_resume_between_two_keyframes_goes_on_to_the_next_once_it_is_buffered():
+    # The owner's video resumed at 2974 s, 5.7 s into the fragment of 2968.32 s (ADR-0522).
+    first, second = _fragment(2968.32, 12800, 256), _fragment(2975.32, 12800, 256)
+    done = _seek([*_youtube(), ["seek", 2974],
+                  ["append", 0, first[:200].hex()], ["append", 0, first[200:].hex()],
+                  ["buffered", [[2968.34, 2975.34]]], ["updateend", 0],
+                  ["append", 0, second.hex()], ["updateend", 0],
+                  ["buffered", [[2968.34, 2981.5]]], ["updateend", 1]])
+
+    assert done["sets"] == pytest.approx([2974, 2975.34])
+    assert done["appends"] == [4, 1]  # every append still reaches the SourceBuffer
+
+
+@pytest.mark.parametrize("version", [0, 1])
+@pytest.mark.parametrize("layout", ["each", "first"])
+def test_the_keyframes_are_read_from_either_version_and_layout_of_the_boxes(version, layout):
+    fragments = [_fragment(start, 12800, 256, version=version, layout=layout) for start in (2968.32, 2975.32)]
+    done = _seek([*_youtube(version=version), *(["append", 0, f.hex()] for f in fragments),
+                  ["buffered", [[2968.34, 2981.5]]], ["seek", 2974]])
+
+    assert done["sets"] == pytest.approx([2974, 2975.34])
+
+
+def test_each_fragment_of_one_append_is_a_keyframe():
+    joined = b"".join(_fragment(start, 12800, 256) for start in (10, 15, 20))
+    done = _seek([*_youtube(), ["append", 0, joined.hex()], ["buffered", [[10.02, 25]]], ["seek", 13]])
+
+    assert done["sets"] == pytest.approx([13, 15.02])
+
+
+@pytest.mark.parametrize("cut", [60, 98])  # in tfdt; in trun, before the first sample's offset
+def test_a_fragment_cut_off_inside_its_moof_adds_no_keyframe(cut):
+    # Read cut in trun, it would give 15.00 for the keyframe at 15.02, a frame before it.
+    fragment = _fragment(15, 12800, 256)
+    assert fragment[4:8] == b"moof" and cut < struct.unpack(">I", fragment[:4])[0]
+    done = _seek([*_youtube(), *_appends(10), ["append", 0, fragment[:cut].hex()], ["append", 0, fragment[cut:].hex()],
+                  ["append", 0, fragment.hex()], *_appends(20), ["buffered", [[10.02, 25]]], ["seek", 13]])
+
+    assert done["sets"] == pytest.approx([13, 15.02])
+
+
+def test_a_fragment_that_starts_with_no_sync_sample_is_no_keyframe():
+    done = _seek([*_youtube(), *_appends(2968.32), ["append", 0, _fragment(2975.32, 12800, 256, sync=False).hex()],
+                  *_appends(2981.5), ["buffered", [[2968.34, 2986]]], ["seek", 2974]])
+
+    assert done["sets"] == pytest.approx([2974, 2981.52])
+
+
+def test_a_seek_back_goes_to_the_keyframe_before():
+    done = _seek([*_youtube(), *_appends(2994.44, 3001.48, 3005.04), ["buffered", [[2969.99, 3078.34]]],
+                  ["play", 3043.6], ["seek", 3003.507]])
+
+    assert done["sets"] == pytest.approx([3003.507, 3001.5])
+
+
+@pytest.mark.parametrize("to", [3020.64, 3020.898, 3021.12])
+def test_a_seek_close_after_a_keyframe_stays_where_it_is(to):
+    done = _seek([*_youtube(), *_appends(3016.6, 3020.6, 3024.6), ["buffered", [[2969.99, 3078.34]]],
+                  ["play", 3001.18], ["seek", to]])
+
+    assert done["sets"] == pytest.approx([to])
+
+
+@pytest.mark.parametrize("to", [13, 13.1, 13.9, 12.2])
+def test_the_pages_small_change_of_the_time_is_no_seek(to):
+    # YouTube's own nudges over a gap or a stall, and a write of the time it is at.
+    done = _seek([*_youtube(), *_appends(10, 15, 20), ["buffered", [[10.02, 25]]], ["play", 13], ["seek", to]])
+
+    assert done["sets"] == pytest.approx([to])
+
+
+def test_the_pages_seek_back_to_the_time_moved_away_from_is_left_alone():
+    # Were it moved again, a page that holds on to its time would seek back and forth.
+    done = _seek([*_youtube(), *_appends(2968.32, 2975.32), ["buffered", [[2968.34, 2981.5]]],
+                  ["seek", 2974], ["seek", 2974], ["seek", 2990]])
+
+    assert done["sets"] == pytest.approx([2974, 2975.34, 2974, 2990])
+
+
+def test_a_resume_in_the_last_fragment_goes_back_to_its_keyframe_once_the_stream_ends():
+    done = _seek([*_youtube(), *_appends(3515.32), ["buffered", [[3515.34, 3522.5]]], ["seek", 3521],
+                  ["updateend", 0], ["end", 0]])
+
+    assert done["sets"] == pytest.approx([3521, 3515.34])
+
+
+def test_the_sounds_fragments_are_no_keyframes():
+    # The sound's fragment of 2973.9 s would put 2974 within reach of a keyframe.
+    done = _seek([*_youtube(), ["append", 1, _fragment(2973.9, 44100).hex()], *_appends(2968.32, 2975.32),
+                  ["buffered", [[2968.34, 2981.5]]], ["seek", 2974]])
+
+    assert done["sets"] == pytest.approx([2974, 2975.34])
+
+
+def test_the_keyframes_follow_the_sourcebuffers_timestamp_offset():
+    done = _seek([*_youtube(), ["offset", 0, 100], ["append", 0, _fragment(0, 12800).hex()],
+                  ["append", 0, _fragment(5, 12800).hex()], ["buffered", [[100, 110]]], ["seek", 102]])
+
+    assert done["sets"] == pytest.approx([102, 105])
+
+
+@pytest.mark.parametrize("missed", [False, True])
+def test_a_seek_that_ends_before_its_keyframe_is_buffered_is_left_alone(missed):
+    done = _seek([*_youtube(), ["seek", 2974], *_appends(2968.32, 2975.32), ["buffered", [[2968.34, 2975.34]]],
+                  ["updateend", 0], ["seeked", "missed" if missed else None], ["buffered", [[2968.34, 2981.5]]],
+                  ["updateend", 0]])
+
+    assert done["sets"] == pytest.approx([2974])
+
+
+def test_the_seeked_of_a_seek_before_leaves_the_pending_one():
+    done = _seek([*_youtube(), ["play", 100], ["seek", 50], ["seek", 2974], ["seeked", "stale"],
+                  *_appends(2968.32, 2975.32), ["buffered", [[2968.34, 2981.5]]], ["updateend", 0]])
+
+    assert done["sets"] == pytest.approx([50, 2974, 2975.34])
+
+
+def test_an_elements_keyframes_are_its_own_mediasources():
+    # Another MediaSource of the page, made before the element's own, has keyframes of another video.
+    other = [["source"], ["buffer", 0, VIDEO], ["append", 0, _init(12800)], *_appends(2972, 2980)]
+    own = [["source"], ["attach", 1], ["buffer", 1, VIDEO], ["buffer", 1, AUDIO], ["append", 1, _init(12800)],
+           ["append", 2, _init(44100)], *_appends(2968.32, 2975.32, buffer=1)]
+    done = _seek([["element", ""], *other, *own, ["buffered", [[2968.34, 2981.5]]], ["seek", 2974]])
+
+    assert done["sets"] == pytest.approx([2974, 2975.34])
+
+
+def test_a_video_that_is_no_media_source_is_left_alone():
+    # The kiosk's own player plays the pools' files from k1-media.py, not through a MediaSource.
+    steps = [["element", "http://127.0.0.1:8090/v/a.mp4"], *_youtube()[1:2], *_youtube()[3:]]
+    done = _seek([*steps, *_appends(2968.32, 2975.32), ["buffered", [[2968.34, 2981.5]]], ["seek", 2974]])
+
+    assert done["sets"] == pytest.approx([2974])
+
+
+def test_only_the_raspberry_pis_image_seeks_youtube_to_keyframes():
+    # Only the Pi's H.264 decoder is too slow to decode a fragment's frames up to a seek's time
+    # while YouTube appends the fragment again (ADR-0522): k1ext.c runs yt-seek.js in YouTube's main
+    # frame when K1_TV_KEYFRAME_SEEK is 1, which Dockerfile.bcm2711 alone sets.
+    for name in RECIPES:
+        envs = [word for step in _stages(name)[-1] if step.startswith("ENV ") for word in step.split()[1:]]
+        assert ("K1_TV_KEYFRAME_SEEK=1" in envs) == (name == "Dockerfile.bcm2711"), name
+    source = (TV / "k1ext.c").read_text()
+    assert re.search(r'if \(g_strcmp0 \(g_getenv \("K1_TV_KEYFRAME_SEEK"\), "1"\) == 0\)\s*'
+                     r'seek_js = load \("yt-seek\.js"\);', source)
+    main = re.search(r"if \(youtube && main\) \{(.*?)\}", source, flags=re.DOTALL)
+    assert main and 'run (ctx, seek_js, "k1-tv:yt-seek.js", uri);' in main.group(1)
+    assert source.count("seek_js") == 3  # declared, loaded, run
 
 
 # test-tools/make-edid.py
