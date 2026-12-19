@@ -47,6 +47,11 @@ K1_NVME_RULE="/etc/udev/rules.d/60-unos-k1-nvme.rules"
 # drive comes back (configure_spacemit_k1, ADR-0514). It stays with the pools:
 # print_completion names it.
 K1_POWER_CYCLE_HOOK="/usr/lib/systemd/system-shutdown/unos-k1-power-cycle.shutdown"
+# The driver of a Coral Edge TPU on PCIe that install.sh builds through DKMS,
+# and its source (install_coral_driver, ADR-0524). It belongs to the host and
+# stays, as the apps' data does: print_completion names it.
+GASKET_DKMS="gasket/1.0-unos1"
+GASKET_SOURCE="/usr/src/gasket-1.0-unos1"
 # UNOS's udev rule of the disks' idle timeouts, which the supervisor writes
 # (supervisor/src/storage/spindown.py, ADR-0378): remove_disk_idle_timeouts
 # undoes what UNOS set on the disks it names, then removes it.
@@ -902,6 +907,13 @@ print_completion() {
         echo "minutes later, because after a warm reboot an NVMe drive that hung stays"
         echo "hung. To remove it, run:"
         echo "  rm $K1_POWER_CYCLE_HOOK"
+        echo ""
+    fi
+    if [ -d "$GASKET_SOURCE" ]; then
+        echo "Coral Edge TPU: its driver, $GASKET_DKMS, stays, and DKMS keeps building it"
+        echo "for each new kernel. To remove it, run:"
+        echo "  dkms remove $GASKET_DKMS --all"
+        echo "  rm -rf $GASKET_SOURCE"
         echo ""
     fi
     print_smb_leftovers

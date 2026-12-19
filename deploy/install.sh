@@ -411,6 +411,236 @@ EOF
     log_success "SpacemiT K1: a reboot powers the board off and its PMIC's clock powers it on again two minutes later"
 }
 
+# A Google Coral Edge TPU on PCIe (mini PCIe or M.2) needs Google's kernel
+# modules gasket and apex, which no Debian or Ubuntu kernel has, for apps such
+# as Frigate to reach it through /dev/apex_N. Coral's gasket-dkms 1.0-18 does
+# not build from kernel 6.12 on, so install.sh builds Google's last source,
+# pinned by commit and checked by the SHA-256 of GitHub's archive of it, with
+# UNOS's change through DKMS, which builds it again for each new kernel whose
+# headers come (ADR-0524). A change of the source, of gasket_patch or of
+# gasket_dkms_conf takes a new GASKET_VERSION: a host keeps the version it has
+# built. uninstall.sh names gasket/<GASKET_VERSION> and its source too.
+GASKET_COMMIT=5815ee3908a46a415aac616ac7b9aedcb98a504c
+GASKET_URL="https://github.com/google/gasket-driver/archive/$GASKET_COMMIT.tar.gz"
+GASKET_SHA256=90cb41d10df702ec63b86968e1e7123abef6df1fdef5e7e2138d57618efbffde
+GASKET_VERSION=1.0-unos1
+GASKET_SOURCE="/usr/src/gasket-$GASKET_VERSION"
+# The last warning of install_coral_driver, which print_completion repeats.
+CORAL_NOTICE=""
+
+coral_warn() {
+    log_warn "$1"
+    CORAL_NOTICE=$1
+}
+
+print_coral_notice() {
+    [ -n "$CORAL_NOTICE" ] || return 0
+    echo -e "${YELLOW}$CORAL_NOTICE${NC}"
+    echo ""
+}
+
+# The sysfs folders of the PCI functions that are Corals (1ac1:089a), one per line.
+coral_functions() {
+    local function
+    for function in /sys/bus/pci/devices/*; do
+        if [ "$(cat "$function/vendor" 2>/dev/null)" = 0x1ac1 ] &&
+            [ "$(cat "$function/device" 2>/dev/null)" = 0x089a ]; then
+            echo "$function"
+        fi
+    done
+    return 0
+}
+
+# Whether a Coral has no driver bound. One bound to another driver, such as
+# vfio-pci for a virtual machine, has one.
+coral_without_driver() {
+    local function
+    while read -r function; do
+        [ -n "$function" ] && ! [ -L "$function/driver" ] && return 0
+    done <<< "$(coral_functions)"
+    return 1
+}
+
+# The headers packages, as <name>=<version>, of each installed image package,
+# in the image's version, that the package sources have: those of each kernel
+# (linux-headers-<release>, also of an update that waits for its reboot) and
+# of the meta packages (linux-image-amd64, linux-image-generic), whose headers
+# meta package brings the headers of each kernel update. Armbian names its
+# image and headers packages without the kernel's version
+# (linux-image-current-<family>), and a held image may be older than the
+# headers in its sources; a backports kernel takes its headers from backports.
+kernel_headers_packages() {
+    local status name version package
+    dpkg-query -W -f '${db:Status-Status}\t${Package}\t${Version}\n' 'linux-image-*' 2>/dev/null |
+        while IFS=$'\t' read -r status name version; do
+            [ "$status" = installed ] || continue
+            package="linux-headers-${name#linux-image-}=$version"
+            if apt-cache show "$package" >/dev/null 2>&1; then
+                echo "$package"
+            fi
+        done
+    return 0
+}
+
+# UNOS's change of Google's source for kernels from 6.12 on, which removed
+# no_llseek, and 6.13, which takes the namespace of MODULE_IMPORT_NS as a
+# string (the same as feranick/gasket-driver 1.0-18.4).
+gasket_patch() {
+    cat << 'PATCH'
+--- a/src/gasket_core.c
++++ b/src/gasket_core.c
+@@ -1375,3 +1375,2 @@
+ 	.owner = THIS_MODULE,
+-	.llseek = no_llseek,
+ 	.mmap = gasket_mmap,
+--- a/src/gasket_page_table.c
++++ b/src/gasket_page_table.c
+@@ -56,3 +56,7 @@
+ #if __has_include(<linux/dma-buf.h>)
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 13, 0)
++MODULE_IMPORT_NS("DMA_BUF");
++#else
+ MODULE_IMPORT_NS(DMA_BUF);
++#endif
+ #endif
+PATCH
+}
+
+# DKMS's file of the driver. udev loads apex by its PCI alias once the root
+# file system is up, so no REMAKE_INITRD: a new initramfs at each build would
+# only write to the system disk (ADR-0214).
+gasket_dkms_conf() {
+    cat << DKMS
+# UNOS (install.sh): Google's gasket-driver $GASKET_COMMIT with UNOS's
+# change for kernels from 6.12 on (ADR-0524).
+PACKAGE_NAME="gasket"
+PACKAGE_VERSION="$GASKET_VERSION"
+BUILT_MODULE_NAME[0]="gasket"
+BUILT_MODULE_NAME[1]="apex"
+DEST_MODULE_LOCATION[0]="/updates/dkms"
+DEST_MODULE_LOCATION[1]="/updates/dkms"
+AUTOINSTALL="yes"
+DKMS
+}
+
+# Google's source with UNOS's change and DKMS's file in $GASKET_SOURCE, which a
+# run whose build failed left there for the next one; it appears whole or not
+# at all.
+fetch_gasket_source() {
+    [ -f "$GASKET_SOURCE/dkms.conf" ] && return 0
+    local work ok=no
+    work=$(mktemp -d) || return 1
+    # A folder that a stopped run, or a hand, left without dkms.conf.
+    rm -rf "$GASKET_SOURCE" "$GASKET_SOURCE.new"
+    if ! curl -fsSL -o "$work/gasket.tar.gz" "$GASKET_URL"; then
+        coral_warn "Coral Edge TPU: could not download its driver's source, $GASKET_URL (curl's error is above). Run install.sh again."
+    elif [ "$(sha256sum < "$work/gasket.tar.gz" | cut -d ' ' -f 1)" != "$GASKET_SHA256" ]; then
+        coral_warn "Coral Edge TPU: the download of $GASKET_URL does not have the SHA-256 that install.sh expects, $GASKET_SHA256, so it is not used. Run install.sh again; if the SHA-256 differs again, GitHub's archive of that commit has changed, and the Coral needs a release of UNOS that pins another source (ADR-0524)."
+    elif ! tar -xzf "$work/gasket.tar.gz" -C "$work" ||
+        ! gasket_patch | patch -s -N -p1 -d "$work/gasket-driver-$GASKET_COMMIT"; then
+        coral_warn "Coral Edge TPU: could not unpack and patch its driver's source (the error is above). Run install.sh again."
+    else
+        mkdir -p "$(dirname "$GASKET_SOURCE")"
+        if cp -R "$work/gasket-driver-$GASKET_COMMIT/src" "$GASKET_SOURCE.new" &&
+            gasket_dkms_conf > "$GASKET_SOURCE.new/dkms.conf" &&
+            mv "$GASKET_SOURCE.new" "$GASKET_SOURCE"; then
+            ok=yes
+        else
+            coral_warn "Coral Edge TPU: could not write its driver's source to $GASKET_SOURCE (the error is above). Run install.sh again."
+        fi
+    fi
+    rm -rf "$work"
+    [ "$ok" = yes ]
+}
+
+# Whether Secure Boot is on: the fifth byte of the EFI variable SecureBoot,
+# after its four bytes of attributes, is 1.
+secure_boot_on() {
+    local variable=/sys/firmware/efi/efivars/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c
+    [ -r "$variable" ] && [ "$(od -An -t u1 -j 4 -N 1 "$variable" 2>/dev/null | tr -d ' ')" = 1 ]
+}
+
+# The driver of a Coral on PCIe that has none (ADR-0524). Each failure is a
+# warning that the end of the installation repeats: UNOS runs without the
+# Coral, and install.sh run again tries again. A second run, which finds the
+# driver bound, changes nothing; a host without a Coral gets nothing.
+install_coral_driver() {
+    [ -n "$(coral_functions)" ] || return 0
+    if ! coral_without_driver; then
+        log_success "Coral Edge TPU: it has a driver"
+        return 0
+    fi
+    # A driver that is installed but not loaded. A udev queue that does not
+    # drain in time is no failure of the driver's.
+    if modprobe apex >/dev/null 2>&1; then
+        udevadm settle || true
+        if ! coral_without_driver; then
+            log_success "Coral Edge TPU: its driver is loaded"
+            return 0
+        fi
+    fi
+    # Coral's own package: from kernel 6.12 on its postinst fails and leaves it
+    # half-configured, which apt-get would try to configure again at each
+    # install, and two drivers of one name would compete in DKMS.
+    local package_status
+    package_status=$(dpkg-query -W -f '${db:Status-Status}' gasket-dkms 2>/dev/null) || package_status=""
+    if [ -n "$package_status" ] && [ "$package_status" != not-installed ] && [ "$package_status" != config-files ]; then
+        coral_warn "Coral Edge TPU: the package gasket-dkms is installed, but its driver does not work (Coral's 1.0-18 does not build from kernel 6.12 on). Remove it (apt-get remove gasket-dkms) and run install.sh again, which builds the driver with UNOS's change."
+        return 0
+    fi
+
+    log_info "Installing the driver of the Coral Edge TPU (Google's gasket-driver through DKMS)..."
+    local kernel headers
+    kernel=$(uname -r)
+    headers=$(kernel_headers_packages)
+    # Without what dkms recommends: sudo and fakeroot.
+    # shellcheck disable=SC2086 # one package per word
+    if ! apt-get install -y -qq --no-install-recommends dkms gcc $headers >/dev/null; then
+        coral_warn "Coral Edge TPU: could not install dkms, gcc and the kernel's headers (apt-get's error is above). Run install.sh again."
+        return 0
+    fi
+    if ! [ -d "/lib/modules/$kernel/build" ]; then
+        coral_warn "Coral Edge TPU: the package sources have no headers of the running kernel $kernel (a vendor's kernel?), and its driver is built against them. Install them (docs/INSTALL.md, Google Coral Edge TPU) and run install.sh again."
+        return 0
+    fi
+    fetch_gasket_source || return 0
+    if ! dkms status -m gasket -v "$GASKET_VERSION" 2>/dev/null | grep -q . &&
+        ! dkms add -m gasket -v "$GASKET_VERSION" >/dev/null; then
+        coral_warn "Coral Edge TPU: dkms could not add its driver, gasket/$GASKET_VERSION (the error is above). Run install.sh again."
+        return 0
+    fi
+    # Each kernel with its headers: also an update installed before the driver,
+    # whose DKMS hooks have run already.
+    local build
+    for build in /lib/modules/*/build; do
+        [ -d "$build" ] || continue
+        build=${build%/build}
+        build=${build##*/}
+        dkms status -m gasket -v "$GASKET_VERSION" -k "$build" 2>/dev/null | grep -q ': installed' && continue
+        dkms install -m gasket -v "$GASKET_VERSION" -k "$build" >/dev/null && continue
+        if [ "$build" = "$kernel" ]; then
+            coral_warn "Coral Edge TPU: DKMS could not build its driver for the running kernel $kernel (the error above names its log). Run install.sh again once the cause is fixed."
+        else
+            coral_warn "Coral Edge TPU: DKMS could not build its driver for the kernel $build (the error above names its log), which boots without it. Once the cause is fixed: dkms install -m gasket -v $GASKET_VERSION -k $build"
+        fi
+    done
+    dkms status -m gasket -v "$GASKET_VERSION" -k "$kernel" 2>/dev/null | grep -q ': installed' || return 0
+
+    if modprobe apex >/dev/null 2>&1; then
+        udevadm settle || true
+    fi
+    if ! coral_without_driver; then
+        log_success "Coral Edge TPU: its driver is installed and loaded; DKMS builds it for each new kernel"
+    elif secure_boot_on; then
+        local certificate=/var/lib/shim-signed/mok/MOK.der
+        [ -e "$certificate" ] || certificate=/var/lib/dkms/mok.pub
+        coral_warn "Coral Edge TPU: Secure Boot is on, and the kernel loads its driver only once DKMS's signing key is enrolled. Run: mokutil --import $certificate (it asks for a one-time password), then reboot; at the console, the blue MOK Manager asks: choose Enroll MOK, Continue, Yes, and type that password. From that boot on the driver loads by itself."
+    else
+        coral_warn "Coral Edge TPU: its driver is built but does not load (modprobe apex; the kernel's log, dmesg, says why). Run install.sh again once the cause is fixed."
+    fi
+    return 0
+}
+
 # Create UNOS user and directories
 setup_directories() {
     log_info "Setting up directories..."
@@ -832,6 +1062,7 @@ print_completion() {
     echo "  - Restart:        systemctl restart unos"
     echo "  - Update:         $UNOS_INSTALL_DIR/deploy/update.sh"
     echo ""
+    print_coral_notice
 }
 
 # Main installation flow
@@ -850,6 +1081,7 @@ main() {
     # Sets the `docker compose up` arguments of start_unos and the unit.
     check_compose_wait
     configure_spacemit_k1
+    install_coral_driver
     setup_directories
     download_unos
     generate_secrets

@@ -2138,7 +2138,8 @@ def _run_install_main(tmp_path, *scenario, docker_installed=True, system=DEBIAN_
         (bin_dir / name).chmod(0o755)
     paths = ["/etc/os-release", "/etc/apt", "/mnt/pools", "/etc/unos", "/etc/samba", "/etc/systemd/system",
              "/proc/device-tree/compatible", "/etc/udev/rules.d", "/usr/local/sbin", "/var/lib/unos",
-             "/usr/lib/systemd/system-shutdown"]
+             "/usr/lib/systemd/system-shutdown", "/sys/bus/pci/devices"]
+    (tmp_path / "sys-bus-pci-devices").mkdir(exist_ok=True)
     lib = _install_lib(tmp_path, paths)
 
     result = subprocess.run(
@@ -3149,6 +3150,602 @@ class TestK1PowerCycleHook:
         assert calls == ["sync alarms: ", f"systemctl poweroff --force --force alarms: {self.NOW + 120}"]
 
 
+# The Google Coral Edge TPU on PCIe and its driver (ADR-0524): the PCI id of the Coral, the
+# pinned source of Google's gasket-driver and the name and version DKMS knows UNOS's build by.
+CORAL_PCI_ID = ("0x1ac1", "0x089a")
+GASKET_COMMIT = "5815ee3908a46a415aac616ac7b9aedcb98a504c"
+GASKET_SHA256 = "90cb41d10df702ec63b86968e1e7123abef6df1fdef5e7e2138d57618efbffde"
+GASKET_VERSION = "1.0-unos1"
+# The EFI variable whose fifth byte is 1 while Secure Boot is on.
+SECURE_BOOT_VARIABLE = "SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c"
+# Upstream's lines around UNOS's change, at their line numbers in the pinned commit.
+_GASKET_CORE = (1373, [
+    "/* File operations for all Gasket devices. */",
+    "static const struct file_operations gasket_file_ops = {",
+    "\t.owner = THIS_MODULE,",
+    "\t.llseek = no_llseek,",
+    "\t.mmap = gasket_mmap,",
+    "\t.open = gasket_open,",
+    "\t.release = gasket_release,",
+    "\t.unlocked_ioctl = gasket_ioctl,",
+    "};",
+])
+_GASKET_PAGE_TABLE = (53, [
+    "#include <linux/version.h>",
+    "#include <linux/vmalloc.h>",
+    "",
+    "#if __has_include(<linux/dma-buf.h>)",
+    "MODULE_IMPORT_NS(DMA_BUF);",
+    "#endif",
+    "",
+    '#include "gasket_constants.h"',
+])
+
+# The hosts of TestCoralDriver: the running kernel, the image packages that dpkg knows (status,
+# name, version, as dpkg-query prints them), and the headers packages that the package sources
+# have (name=version) with the kernel each one brings.
+DEBIAN_13_KERNEL = {
+    "kernel": "6.12.122+deb13-amd64",
+    "images": [
+        ("installed", "linux-image-6.12.122+deb13-amd64", "6.12.122-1"),
+        ("installed", "linux-image-amd64", "6.12.122-1"),
+        ("config-files", "linux-image-cloud-amd64", "6.12.122-1"),
+        ("not-installed", "linux-image-generic", ""),
+    ],
+    "headers": {
+        "linux-headers-6.12.122+deb13-amd64=6.12.122-1": "6.12.122+deb13-amd64",
+        "linux-headers-amd64=6.12.122-1": "6.12.122+deb13-amd64",
+        "linux-headers-cloud-amd64=6.12.122-1": "6.12.122+deb13-cloud-amd64",
+    },
+}
+UBUNTU_2404_KERNEL = {
+    "kernel": "6.8.0-50-generic",
+    "images": [
+        ("installed", "linux-image-6.8.0-50-generic", "6.8.0-50.51"),
+        ("installed", "linux-image-generic", "6.8.0-50.51"),
+    ],
+    "headers": {
+        "linux-headers-6.8.0-50-generic=6.8.0-50.51": "6.8.0-50-generic",
+        "linux-headers-generic=6.8.0-50.51": "6.8.0-50-generic",
+    },
+}
+# Armbian names the image and headers packages of a kernel branch without its version, and its
+# sources may have newer headers than the installed image (an image held back).
+ARMBIAN_KERNEL = {
+    "kernel": "6.18.45-current-spacemit",
+    "images": [("installed", "linux-image-current-spacemit", "26.8.0")],
+    "headers": {
+        "linux-headers-current-spacemit=26.8.0": "6.18.45-current-spacemit",
+        "linux-headers-current-spacemit=26.11.1": "6.18.60-current-spacemit",
+    },
+}
+# A kernel update installed by unattended-upgrades, whose reboot is still to come: the image meta
+# package depends on the new image already.
+DEBIAN_13_PENDING_KERNEL = {
+    "kernel": "6.12.122+deb13-amd64",
+    "images": [
+        ("installed", "linux-image-6.12.122+deb13-amd64", "6.12.122-1"),
+        ("installed", "linux-image-6.12.130+deb13-amd64", "6.12.130-1"),
+        ("installed", "linux-image-amd64", "6.12.130-1"),
+    ],
+    "headers": {
+        "linux-headers-6.12.122+deb13-amd64=6.12.122-1": "6.12.122+deb13-amd64",
+        "linux-headers-6.12.130+deb13-amd64=6.12.130-1": "6.12.130+deb13-amd64",
+        "linux-headers-amd64=6.12.130-1": "6.12.130+deb13-amd64",
+    },
+}
+
+_CORAL_STUBS = {
+    "uname": '#!/bin/bash\ncase "$1" in -r) echo "$KERNEL" ;; *) echo x86_64 ;; esac\n',
+    # install: the headers packages bring their kernel's build folder.
+    "apt-get": _LOGGER + textwrap.dedent(
+        """\
+        has() { grep -qx "$1" "$STUB_DIR/scenario"; }
+        has apt-fails && { echo "E: Unable to fetch some archives" >&2; exit 100; }
+        if [ "$1" = install ]; then
+          for package in "$@"; do
+            kernel=$(sed -n "s/^$package=//p" "$STUB_DIR/headers")
+            [ -n "$kernel" ] && mkdir -p "$LIB_MODULES/$kernel/build"
+          done
+        fi
+        exit 0
+        """
+    ),
+    "apt-cache": textwrap.dedent(
+        """\
+        #!/bin/bash
+        [ "$1" = show ] && grep -q "^$2=" "$STUB_DIR/headers" && { echo "Package: $2"; exit 0; }
+        echo "E: No packages found" >&2; exit 100
+        """
+    ),
+    "dpkg-query": textwrap.dedent(
+        """\
+        #!/bin/bash
+        case "${*: -1}" in
+          gasket-dkms)
+            status=$(sed -n 's/^gasket-dkms=//p' "$STUB_DIR/scenario")
+            [ -n "$status" ] && { printf '%s' "$status"; exit 0; } ;;
+          'linux-image-*') cat "$STUB_DIR/images"; exit 0 ;;
+        esac
+        echo "dpkg-query: no packages found matching ${*: -1}" >&2; exit 1
+        """
+    ),
+    # Saves the archive after -o.
+    "curl": _LOGGER + textwrap.dedent(
+        """\
+        grep -qx download-fails "$STUB_DIR/scenario" && { echo "curl: (6) Could not resolve host" >&2; exit 6; }
+        while [ $# -gt 0 ]; do [ "$1" = -o ] && cp "$ARCHIVE" "$2"; shift; done
+        exit 0
+        """
+    ),
+    "sha256sum": "#!/usr/bin/env python3\nimport hashlib, sys\nprint(hashlib.sha256(sys.stdin.buffer.read()).hexdigest() + '  -')\n",
+    # DKMS's state of gasket/<version>: "added", then "installed <kernel>" for each kernel.
+    "dkms": _LOGGER + textwrap.dedent(
+        """\
+        state=$STUB_DIR/dkms
+        touch "$state"
+        kernel=
+        args=("$@")
+        for ((i = 0; i < ${#args[@]}; i++)); do [ "${args[i]}" = -k ] && kernel=${args[i+1]}; done
+        case "$1" in
+          status)
+            if [ -n "$kernel" ]; then
+              grep -qx "installed $kernel" "$state" && echo "gasket/$GASKET_VERSION, $kernel, x86_64: installed"
+            elif grep -qx added "$state"; then
+              echo "gasket/$GASKET_VERSION: added"
+            fi ;;
+          add)
+            [ -f "$USR_SRC/gasket-$GASKET_VERSION/dkms.conf" ] || { echo "Error! Could not find module source directory." >&2; exit 2; }
+            grep -qx added "$state" && { echo "Error! DKMS tree already contains: gasket/$GASKET_VERSION" >&2; exit 3; }
+            echo added >> "$state" ;;
+          install)
+            grep -qx added "$state" || { echo "Error! Could not find module source directory." >&2; exit 2; }
+            if grep -qx build-fails "$STUB_DIR/scenario"; then
+              echo "Error! Bad return status for module build on kernel: $kernel (x86_64)" >&2
+              echo "Consult /var/lib/dkms/gasket/$GASKET_VERSION/build/make.log for more information." >&2
+              exit 10
+            fi
+            echo "installed $kernel" >> "$state" ;;
+        esac
+        exit 0
+        """
+    ),
+    # Loads apex when DKMS installed it for the running kernel (or module-present), and binds
+    # the Coral.
+    "modprobe": _LOGGER + textwrap.dedent(
+        """\
+        has() { grep -qx "$1" "$STUB_DIR/scenario"; }
+        if has secure-boot-rejects && grep -qx "installed $KERNEL" "$STUB_DIR/dkms" 2> /dev/null; then
+          echo "modprobe: ERROR: could not insert 'apex': Key was rejected by service" >&2; exit 1
+        fi
+        if has module-present || grep -qx "installed $KERNEL" "$STUB_DIR/dkms" 2> /dev/null; then
+          ln -s ../../../bus/pci/drivers/apex "$CORAL/driver"; exit 0
+        fi
+        echo "modprobe: FATAL: Module apex not found in directory /lib/modules/$KERNEL" >&2; exit 1
+        """
+    ),
+    "udevadm": _LOGGER + 'grep -qx settle-fails "$STUB_DIR/scenario" && { echo "udevadm: timeout" >&2; exit 1; }\nexit 0\n',
+}
+
+
+def _gasket_archive(path, root=f"gasket-driver-{GASKET_COMMIT}"):
+    """A stand-in for GitHub's archive of the pinned commit: upstream's lines around UNOS's change
+    at their line numbers, and upstream's DKMS file, which install.sh does not use. Returns the
+    SHA-256 of the archive."""
+    import tarfile
+
+    tree = path.parent / "gasket-tree" / root
+    (tree / "src").mkdir(parents=True)
+    (tree / "debian").mkdir()
+    for name, (line, lines) in {"gasket_core.c": _GASKET_CORE, "gasket_page_table.c": _GASKET_PAGE_TABLE}.items():
+        filler = [f"/* line {n} */" for n in range(1, line)]
+        (tree / "src" / name).write_text("\n".join(filler + lines) + "\n")
+    (tree / "src" / "Makefile").write_text("obj-m += gasket.o\nobj-m += apex.o\n")
+    (tree / "src" / "apex_driver.c").write_text("/* apex */\n")
+    (tree / "debian" / "gasket-dkms.dkms").write_text('PACKAGE_NAME="gasket"\nREMAKE_INITRD="YES"\n')
+    (tree / "README.md").write_text("gasket\n")
+    with tarfile.open(path, "w:gz") as archive:
+        archive.add(tree, arcname=root)
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+class TestCoralDriver:
+    """install_coral_driver of install.sh (ADR-0524) in a sandbox: sysfs, /lib/modules, /usr/src,
+    /var/lib/dkms and the EFI variables moved into tmp_path, and stubs of apt-get, apt-cache,
+    dpkg, dpkg-query, curl, dkms, modprobe and udevadm that log their calls or keep their state
+    in the sandbox. tar and patch are the host's, on files of the sandbox."""
+
+    PATHS = ["/sys/bus/pci/devices", "/sys/firmware/efi/efivars", "/lib/modules", "/usr/src", "/var/lib/dkms",
+             "/var/lib/shim-signed"]
+
+    def _host(self, tmp_path, *, coral=True, bound=False, system=DEBIAN_13_KERNEL, secure_boot=False,
+              other_kernels=(), checksum=None):
+        """The sandbox: a Coral at 0000:05:00.0 (bound to its driver with `bound`) beside a
+        bound GPU, the kernels `other_kernels` with their headers, and the archive of curl,
+        whose SHA-256 install.sh expects unless `checksum` says another."""
+        host = tmp_path / "host"
+        pci = host / "sys-bus-pci-devices"
+        gpu = pci / "0000:00:02.0"
+        gpu.mkdir(parents=True)
+        (gpu / "vendor").write_text("0x8086\n")
+        (gpu / "device").write_text("0x22b0\n")
+        (gpu / "driver").symlink_to("../../../bus/pci/drivers/i915")
+        function = pci / "0000:05:00.0"
+        if coral:
+            function.mkdir()
+            (function / "vendor").write_text(f"{CORAL_PCI_ID[0]}\n")
+            (function / "device").write_text(f"{CORAL_PCI_ID[1]}\n")
+            if bound:
+                (function / "driver").symlink_to("../../../bus/pci/drivers/apex")
+        efivars = host / "sys-firmware-efi-efivars"
+        efivars.mkdir()
+        (efivars / SECURE_BOOT_VARIABLE).write_bytes(bytes([6, 0, 0, 0, 1 if secure_boot else 0]))
+        (host / "lib-modules" / system["kernel"]).mkdir(parents=True)
+        for kernel in other_kernels:
+            (host / "lib-modules" / kernel / "build").mkdir(parents=True)
+        for name in ("usr-src", "var-lib-dkms", "bin", "stub"):
+            (host / name).mkdir()
+        stub = host / "stub"
+        (stub / "calls").write_text("")
+        (stub / "images").write_text("".join("\t".join(line) + "\n" for line in system["images"]))
+        (stub / "headers").write_text("".join(f"{p}={k}\n" for p, k in system["headers"].items()))
+        for name, body in _CORAL_STUBS.items():
+            (host / "bin" / name).write_text(body)
+            (host / "bin" / name).chmod(0o755)
+        archive_sha256 = _gasket_archive(host / "archive.tar.gz")
+        lib = _install_lib(host, self.PATHS)
+        lib.write_text(lib.read_text().replace(GASKET_SHA256, checksum or archive_sha256))
+        return host
+
+    def _run(self, host, *scenario, system=DEBIAN_13_KERNEL, commands="install_coral_driver; print_coral_notice"):
+        """`commands` under install.sh's `set -e` in the sandbox `host`. Returns the result and
+        the calls of this run."""
+        stub = host / "stub"
+        (stub / "scenario").write_text("".join(f"{s}\n" for s in scenario))
+        (stub / "calls").write_text("")
+        result = subprocess.run(
+            ["bash", "-c", '. "$LIB"; [[ $- == *e* ]] || exit 99; ' + commands],
+            env={
+                **os.environ,
+                "PATH": f"{host / 'bin'}:{os.environ['PATH']}",
+                "LIB": str(host / "install-lib.sh"),
+                "STUB_DIR": str(stub),
+                "KERNEL": system["kernel"],
+                "LIB_MODULES": str(host / "lib-modules"),
+                "USR_SRC": str(host / "usr-src"),
+                "ARCHIVE": str(host / "archive.tar.gz"),
+                "CORAL": str(host / "sys-bus-pci-devices" / "0000:05:00.0"),
+                "GASKET_VERSION": GASKET_VERSION,
+            },
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        return result, (stub / "calls").read_text().splitlines()
+
+    @staticmethod
+    def _text(result):
+        """stdout and stderr without colors, their lines joined."""
+        return " ".join(re.sub(r"\x1b\[[0-9;]*m", "", result.stdout + result.stderr).split())
+
+    @staticmethod
+    def _bound(host):
+        return (host / "sys-bus-pci-devices" / "0000:05:00.0" / "driver").is_symlink()
+
+    @staticmethod
+    def _installs(calls):
+        return [call for call in calls if call.startswith("apt-get install")]
+
+    def test_a_host_without_a_coral_gets_nothing(self, tmp_path):
+        host = self._host(tmp_path, coral=False)
+
+        result, calls = self._run(host)
+
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert calls == []
+        assert "Coral" not in result.stdout
+        assert list((host / "usr-src").iterdir()) == []
+
+    def test_a_coral_without_a_driver_gets_googles_driver_with_unos_change_through_dkms(self, tmp_path):
+        # No Debian or Ubuntu kernel has gasket and apex, and Coral's gasket-dkms 1.0-18 does not
+        # build from kernel 6.12 on: install.sh builds Google's last source, pinned by commit and
+        # checked by its SHA-256, with UNOS's change through DKMS, which builds it again for each
+        # new kernel whose headers come (ADR-0524).
+        host = self._host(tmp_path)
+        kernel = DEBIAN_13_KERNEL["kernel"]
+
+        result, calls = self._run(host)
+
+        assert result.returncode == 0, result.stdout + result.stderr
+        install = self._installs(calls)
+        assert len(install) == 1 and install[0].startswith("apt-get install -y -qq --no-install-recommends dkms gcc ")
+        curls = [call for call in calls if call.startswith("curl ")]
+        assert len(curls) == 1 and curls[0].startswith("curl -fsSL -o ")
+        assert curls[0].endswith(f" https://github.com/google/gasket-driver/archive/{GASKET_COMMIT}.tar.gz")
+        # The first modprobe looks for a driver that is installed but not loaded.
+        assert [call for call in calls if call.startswith(("dkms add", "dkms install", "modprobe"))] == [
+            "modprobe apex",
+            f"dkms add -m gasket -v {GASKET_VERSION}",
+            f"dkms install -m gasket -v {GASKET_VERSION} -k {kernel}",
+            "modprobe apex",
+        ]
+        assert self._bound(host)
+        assert "Coral Edge TPU: its driver is installed and loaded" in self._text(result)
+        # Nothing left to repeat at the end of the installation.
+        assert "WARN" not in result.stdout
+
+    def test_the_source_is_upstreams_src_with_unos_change_and_its_own_dkms_conf(self, tmp_path):
+        # Kernel 6.12 removed no_llseek, and 6.13 takes the namespace of MODULE_IMPORT_NS as a
+        # string. No REMAKE_INITRD: udev loads apex once the root file system is up, and a new
+        # initramfs at each build would only write to the system disk (ADR-0524, ADR-0214).
+        host = self._host(tmp_path)
+
+        result, _ = self._run(host)
+
+        assert result.returncode == 0, result.stdout + result.stderr
+        source = host / "usr-src" / f"gasket-{GASKET_VERSION}"
+        assert sorted(p.name for p in source.iterdir()) == [
+            "Makefile", "apex_driver.c", "dkms.conf", "gasket_core.c", "gasket_page_table.c"
+        ]
+        core = (source / "gasket_core.c").read_text()
+        assert "no_llseek" not in core
+        assert "\t.owner = THIS_MODULE,\n\t.mmap = gasket_mmap,\n" in core
+        page_table = (source / "gasket_page_table.c").read_text()
+        assert (
+            "#if __has_include(<linux/dma-buf.h>)\n"
+            "#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 13, 0)\n"
+            'MODULE_IMPORT_NS("DMA_BUF");\n'
+            "#else\n"
+            "MODULE_IMPORT_NS(DMA_BUF);\n"
+            "#endif\n"
+            "#endif\n"
+        ) in page_table
+        assert _settings(source / "dkms.conf") == [
+            'PACKAGE_NAME="gasket"',
+            f'PACKAGE_VERSION="{GASKET_VERSION}"',
+            'BUILT_MODULE_NAME[0]="gasket"',
+            'BUILT_MODULE_NAME[1]="apex"',
+            'DEST_MODULE_LOCATION[0]="/updates/dkms"',
+            'DEST_MODULE_LOCATION[1]="/updates/dkms"',
+            'AUTOINSTALL="yes"',
+        ]
+        assert [p.name for p in (host / "usr-src").iterdir()] == [f"gasket-{GASKET_VERSION}"]
+
+    def test_install_sh_pins_googles_last_commit_and_its_sha256(self):
+        script = (REPO_ROOT / "deploy" / "install.sh").read_text()
+
+        assert f"\nGASKET_COMMIT={GASKET_COMMIT}\n" in script
+        assert f"\nGASKET_SHA256={GASKET_SHA256}\n" in script
+        assert '\nGASKET_URL="https://github.com/google/gasket-driver/archive/$GASKET_COMMIT.tar.gz"\n' in script
+        assert f"\nGASKET_VERSION={GASKET_VERSION}\n" in script
+
+    def test_a_second_run_changes_nothing(self, tmp_path):
+        host = self._host(tmp_path)
+        first, _ = self._run(host)
+        assert first.returncode == 0 and self._bound(host)
+
+        result, calls = self._run(host)
+
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert calls == []
+        assert "Coral Edge TPU: it has a driver" in self._text(result)
+
+    def test_a_coral_bound_to_another_driver_counts_as_having_one(self, tmp_path):
+        # vfio-pci, say, which hands it to a virtual machine.
+        host = self._host(tmp_path, bound=True)
+
+        result, calls = self._run(host)
+
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert calls == []
+
+    def test_a_driver_that_is_installed_but_not_loaded_is_only_loaded(self, tmp_path):
+        host = self._host(tmp_path)
+
+        result, calls = self._run(host, "module-present")
+
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert calls == ["modprobe apex", "udevadm settle"]
+        assert self._bound(host)
+        assert "Coral Edge TPU: its driver is loaded" in self._text(result)
+
+    @pytest.mark.parametrize(
+        ("system", "headers"),
+        [
+            (DEBIAN_13_KERNEL, ["linux-headers-6.12.122+deb13-amd64=6.12.122-1", "linux-headers-amd64=6.12.122-1"]),
+            (UBUNTU_2404_KERNEL, ["linux-headers-6.8.0-50-generic=6.8.0-50.51", "linux-headers-generic=6.8.0-50.51"]),
+            (ARMBIAN_KERNEL, ["linux-headers-current-spacemit=26.8.0"]),
+        ],
+        ids=["debian", "ubuntu", "armbian"],
+    )
+    def test_the_headers_of_each_installed_image_package_in_its_version(self, tmp_path, system, headers):
+        # The headers package of each installed image package, in the image's version: the meta
+        # package (linux-image-amd64, linux-image-generic) brings the headers of each kernel update
+        # with its own headers meta package, so DKMS's hooks build the driver for it; Armbian's
+        # image package is its own meta package, and its sources may have newer headers than the
+        # image; a backports kernel takes its headers from backports. Only installed packages
+        # count, and only headers that the package sources have.
+        host = self._host(tmp_path, system=system)
+
+        result, calls = self._run(host, system=system)
+
+        assert result.returncode == 0, result.stdout + result.stderr
+        install = self._installs(calls)
+        assert len(install) == 1
+        assert install[0].split()[7:] == headers
+        assert self._bound(host)
+
+    def test_a_kernel_without_headers_in_the_package_sources_gets_a_warning(self, tmp_path):
+        # A vendor's kernel whose headers the package sources do not have: nothing is built, and
+        # the end of the installation says what to do.
+        system = {**ARMBIAN_KERNEL, "headers": {}}
+        host = self._host(tmp_path, system=system)
+
+        result, calls = self._run(host, system=system)
+
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert self._installs(calls) == ["apt-get install -y -qq --no-install-recommends dkms gcc"]
+        assert not [call for call in calls if call.startswith(("curl", "dkms add", "dkms install"))]
+        text = self._text(result)
+        assert "no headers of the running kernel 6.18.45-current-spacemit" in text
+        # print_coral_notice repeats it.
+        assert text.count("no headers of the running kernel") == 2
+
+    def test_a_kernel_update_waiting_for_its_reboot_gets_its_headers_and_the_driver(self, tmp_path):
+        # unattended-upgrades installed it before the driver, so DKMS's hooks ran without it: its
+        # headers come, and the driver is built for it too.
+        system = DEBIAN_13_PENDING_KERNEL
+        host = self._host(tmp_path, system=system)
+
+        result, calls = self._run(host, system=system)
+
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert self._installs(calls)[0].split()[7:] == [
+            "linux-headers-6.12.122+deb13-amd64=6.12.122-1",
+            "linux-headers-6.12.130+deb13-amd64=6.12.130-1",
+            "linux-headers-amd64=6.12.130-1",
+        ]
+        assert [call for call in calls if call.startswith("dkms install")] == [
+            f"dkms install -m gasket -v {GASKET_VERSION} -k {kernel}"
+            for kernel in ["6.12.122+deb13-amd64", "6.12.130+deb13-amd64"]
+        ]
+        assert self._bound(host)
+
+    def test_a_kernel_whose_build_fails_beside_the_running_one_is_named(self, tmp_path):
+        # The running kernel has the driver, so a run of install.sh would not try again: the
+        # warning names the command that builds it for that kernel.
+        host = self._host(tmp_path, other_kernels=["6.11.0-test"])
+        (host / "bin" / "dkms").write_text(
+            _CORAL_STUBS["dkms"].replace('grep -qx build-fails "$STUB_DIR/scenario"', '[ "$kernel" = 6.11.0-test ]')
+        )
+
+        result, _ = self._run(host)
+
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert self._bound(host)
+        text = self._text(result)
+        assert "could not build its driver for the kernel 6.11.0-test" in text
+        assert f"dkms install -m gasket -v {GASKET_VERSION} -k 6.11.0-test" in text
+        assert "Run install.sh again" not in text
+
+    def test_an_archive_with_another_sha256_is_not_used(self, tmp_path):
+        host = self._host(tmp_path, checksum="0" * 64)
+
+        result, calls = self._run(host)
+
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert [call for call in calls if call.startswith(("dkms add", "dkms install", "modprobe"))] == ["modprobe apex"]
+        assert list((host / "usr-src").iterdir()) == []
+        assert "does not have the SHA-256 that install.sh expects" in self._text(result)
+        assert not self._bound(host)
+
+    @pytest.mark.parametrize("scenario", ["download-fails", "apt-fails", "build-fails", "settle-fails"])
+    def test_a_failure_is_a_warning_and_the_installation_goes_on(self, tmp_path, scenario):
+        # UNOS runs without the Coral, and install.sh run again tries again (ADR-0524).
+        host = self._host(tmp_path)
+
+        result, calls = self._run(host, scenario)
+
+        assert result.returncode == 0, result.stdout + result.stderr
+        text = self._text(result)
+        if scenario == "settle-fails":
+            # udev's queue that does not drain in time is no failure of the driver's.
+            assert self._bound(host)
+            assert "its driver is installed and loaded" in text
+            return
+        assert not self._bound(host)
+        assert "[WARN] Coral Edge TPU:" in text
+        assert "Run install.sh again" in text
+
+    def test_after_a_failed_run_the_next_one_builds_with_the_source_it_kept(self, tmp_path):
+        host = self._host(tmp_path)
+        first, _ = self._run(host, "build-fails")
+        assert first.returncode == 0 and not self._bound(host)
+
+        result, calls = self._run(host)
+
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert not [call for call in calls if call.startswith(("curl", "dkms add"))]
+        assert self._bound(host)
+
+    def test_a_source_folder_without_its_dkms_conf_is_made_again(self, tmp_path):
+        host = self._host(tmp_path)
+        source = host / "usr-src" / f"gasket-{GASKET_VERSION}"
+        source.mkdir()
+        (source / "gasket_core.c").write_text("partial\n")
+
+        result, _ = self._run(host)
+
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert (source / "dkms.conf").is_file()
+        assert sorted(p.name for p in source.iterdir())[:2] == ["Makefile", "apex_driver.c"]
+        assert self._bound(host)
+
+    @pytest.mark.parametrize(
+        ("certificate", "expected"),
+        [(None, "var-lib-dkms/mok.pub"), ("var-lib-shim-signed/mok/MOK.der", "var-lib-shim-signed/mok/MOK.der")],
+        ids=["debian", "ubuntu"],
+    )
+    def test_with_secure_boot_on_a_refused_driver_names_the_mok_enrolment(self, tmp_path, certificate, expected):
+        # DKMS signs the modules with its own key, which the kernel trusts only once the key's
+        # certificate is enrolled as a MOK, a step at the console at the next boot.
+        host = self._host(tmp_path, secure_boot=True)
+        (host / "var-lib-dkms" / "mok.pub").write_bytes(b"\x30\x82")
+        if certificate:
+            (host / certificate).parent.mkdir(parents=True)
+            (host / certificate).write_bytes(b"\x30\x82")
+
+        result, _ = self._run(host, "secure-boot-rejects")
+
+        assert result.returncode == 0, result.stdout + result.stderr
+        text = self._text(result)
+        assert "Secure Boot is on" in text
+        assert f"mokutil --import {host / expected}" in text
+        assert "Enroll MOK" in text
+        assert text.count("mokutil --import") == 2
+
+    def test_with_secure_boot_off_a_driver_that_does_not_load_is_a_warning(self, tmp_path):
+        host = self._host(tmp_path)
+
+        result, _ = self._run(host, "secure-boot-rejects")
+
+        assert result.returncode == 0, result.stdout + result.stderr
+        text = self._text(result)
+        assert "Coral Edge TPU: its driver is built but does not load" in text
+        assert "mokutil" not in text
+
+    @pytest.mark.parametrize("status", ["installed", "half-configured", "unpacked"])
+    def test_an_installed_gasket_dkms_package_is_named_and_kept(self, tmp_path, status):
+        # Coral's own package, whose 1.0-18 does not build from kernel 6.12 on: its postinst then
+        # fails and leaves it half-configured, which apt-get would try again at each install. Two
+        # drivers of one name would also compete in DKMS, so it goes first, by the user's hand.
+        host = self._host(tmp_path)
+
+        result, calls = self._run(host, f"gasket-dkms={status}")
+
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert calls == ["modprobe apex"]
+        assert "apt-get remove gasket-dkms" in self._text(result)
+
+    def test_main_installs_it_on_the_host(self, tmp_path):
+        # main runs it with the host's configuration, before UNOS is downloaded (the sandbox of
+        # _run_install_main has no repository, so main stops there).
+        pci = tmp_path / "sys-bus-pci-devices" / "0000:05:00.0"
+        pci.mkdir(parents=True)
+        (pci / "vendor").write_text(f"{CORAL_PCI_ID[0]}\n")
+        (pci / "device").write_text(f"{CORAL_PCI_ID[1]}\n")
+        (pci / "driver").symlink_to("../../../bus/pci/drivers/apex")
+
+        result, _ = _run_install_main(tmp_path)
+
+        assert "Coral Edge TPU: it has a driver" in self._text(result)
+        # The end of the installation repeats a warning of the Coral's.
+        script = (REPO_ROOT / "deploy" / "install.sh").read_text()
+        completion = re.search(r"^print_completion\(\) \{\n(.*?)^\}", script, re.M | re.S).group(1)
+        assert "\n    print_coral_notice\n" in completion
+
+
 class TestInstallTakesTheNewestRelease:
     """download_unos of install.sh: the newest release tag v<x.y.z> of the repository, checked out
     detached (ADR-0050)."""
@@ -3787,6 +4384,7 @@ class TestUninstallScript:
         assert "  apt-get purge docker-ce docker-ce-cli containerd.io\n" in result.stdout
         assert "  apt-get purge docker.io docker-buildx docker-compose\n" in result.stdout
         assert "SpacemiT K1" not in result.stdout
+        assert "Coral" not in result.stdout
 
     def test_the_completion_names_the_kept_nvme_rule_of_a_spacemit_k1(self, tmp_path):
         # The pools stay, so the udev rule that keeps the K1's NVMe drives from hanging stays
@@ -3813,6 +4411,21 @@ class TestUninstallScript:
         assert hook.exists() and calls == []
         assert f"SpacemiT K1: the shutdown hook {hook} keeps making a reboot a power cycle" in self._text(result)
         assert f"  rm {hook}\n" in result.stdout
+
+    def test_the_completion_names_the_kept_driver_of_a_coral(self, tmp_path):
+        # The driver belongs to the host, and the apps' data stays (ADR-0524).
+        source = tmp_path / f"gasket-{GASKET_VERSION}"
+        source.mkdir()
+
+        result, calls, _ = self._run(tmp_path, f'GASKET_SOURCE="{source}"; print_completion')
+
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert source.exists() and calls == []
+        assert f"  dkms remove gasket/{GASKET_VERSION} --all\n" in result.stdout
+        assert f"  rm -rf {source}\n" in result.stdout
+        script = (REPO_ROOT / "deploy" / "uninstall.sh").read_text()
+        assert f'\nGASKET_SOURCE="/usr/src/gasket-{GASKET_VERSION}"\n' in script
+        assert f'\nGASKET_DKMS="gasket/{GASKET_VERSION}"\n' in script
 
     def test_the_completion_names_the_kept_accounts_and_how_to_remove_them(self, tmp_path):
         result, _, _ = self._run(tmp_path, "remove_samba_passwords; print_completion")
@@ -5537,6 +6150,14 @@ class TestInstallGuide:
         assert f"\n    {mkdir}\n" in script
         for path in DISCOVERY_FILES:
             assert _guide_heredoc(step, path) == _script_heredoc(script, path), path
+
+    def test_names_the_source_and_the_folder_of_the_coral_driver_as_install_sh_does(self):
+        # The pinned commit and the DKMS version of install_coral_driver (ADR-0524).
+        guide = (REPO_ROOT / "docs" / "INSTALL.md").read_text()
+
+        assert f"`{GASKET_COMMIT}`" in guide
+        assert f"`/usr/src/gasket-{GASKET_VERSION}`" in guide
+        assert f"`sudo dkms remove gasket/{GASKET_VERSION} --all`" in guide
 
     def test_has_no_upgrade_path_from_older_versions(self):
         # UNOS keeps no backward compatibility (ADR-0207): the chapter for installations of

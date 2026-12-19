@@ -43,7 +43,8 @@ is not enough; the script then stops before it changes anything.
 
 ### Supported Architectures
 
-- **AMD64** (x86_64) - Intel/AMD processors
+- **AMD64** (x86_64) - Intel/AMD processors; see
+  [x86 CPUs without AVX](#x86-cpus-without-avx)
 - **ARM64** (AArch64) - Raspberry Pi 4/5, ARM SBCs; see
   [Banana Pi BPI-W3](#banana-pi-bpi-w3-rockchip-rk3588-arm64)
 - **RISCV64** - Debian 13 or Ubuntu 24.04 only; see
@@ -271,6 +272,76 @@ board (ADR-0376).
   which needs the `vendor` kernel's RKNPU driver 0.9.8 or later, and its server
   gets the video hardware for RKMPP, which you choose in Immich (ADR-0382).
 - **Temperature.** The dashboard shows the whole chip's sensor (`soc_thermal`).
+
+### Google Coral Edge TPU
+
+A Coral Edge TPU on PCIe, the mini PCIe and M.2 cards (PCI id `1ac1:089a`),
+lets Frigate of the App Store detect objects in about 10 to 20 ms. It needs
+Google's kernel modules `gasket` and `apex`, which no Debian or Ubuntu kernel
+has, and Coral's own package `gasket-dkms` 1.0-18 does not build from kernel
+6.12 on (ADR-0524).
+
+- **`install.sh` installs the driver** where it finds a Coral without one
+  (`lspci -nn | grep 1ac1:089a`): `dkms`, `gcc` and the headers of each
+  installed kernel image package, its meta package included
+  (`linux-headers-amd64` or `-arm64` on Debian, `linux-headers-generic` on
+  Ubuntu), then Google's gasket-driver at its last commit,
+  `5815ee3908a46a415aac616ac7b9aedcb98a504c`, checked by the SHA-256 of
+  GitHub's archive, with UNOS's change for kernels 6.12 and 6.13. Its source
+  goes to `/usr/src/gasket-1.0-unos1`, and DKMS builds the modules into
+  `/lib/modules/<kernel>/updates/dkms` for each kernel with headers, and again
+  for each kernel update, whose headers come with the meta package. Afterwards
+  `ls /dev/apex_*` lists the Coral and `cat /sys/class/apex/apex_0/status`
+  prints `ALIVE`. A second run changes nothing, and a host without a Coral gets
+  none of it. In a manual installation, follow `install_coral_driver` of
+  `deploy/install.sh`.
+- **Frigate.** Install it from the App Store and name the Coral in its
+  `config.yml` (in `apps/frigate/config` of its pool):
+
+  ```yaml
+  detectors:
+    coral:
+      type: edgetpu
+      device: pci
+  ```
+
+  Its container is privileged and opens `/dev/apex_0`; its log says
+  "TPU found".
+- **A failure does not stop the installation.** UNOS is installed without the
+  Coral's driver, the end of the installation repeats the warning, and
+  `install.sh` run again tries again: no headers of the running kernel in the
+  package sources (a vendor's kernel: install its headers by hand; an old
+  kernel whose headers left the archive: update, reboot and run it again), a
+  download that failed, a build that failed (DKMS names its `make.log`), or
+  Coral's package `gasket-dkms` (`sudo dpkg -r gasket-dkms` first). A
+  SHA-256 that differs again and again means that GitHub's archive of the
+  commit has changed: the Coral then needs a release of UNOS that pins
+  another source.
+- **Raspberry Pi 5** (not checked with UNOS): Coral's driver is known to need
+  the kernel with 4 KB pages there, `kernel=kernel8.img` in
+  `/boot/firmware/config.txt`, before `apex` loads.
+- **Secure Boot.** DKMS signs the driver with its own key, and the kernel loads
+  it only once the key is enrolled; the installation then ends with this step:
+  `sudo mokutil --import /var/lib/dkms/mok.pub` (on Ubuntu
+  `/var/lib/shim-signed/mok/MOK.der`), choose a one-time password, reboot, and
+  at the console's blue MOK Manager choose **Enroll MOK**, **Continue**,
+  **Yes** and type the password. The driver loads from that boot on.
+- **A USB Coral** needs no driver on the host: Frigate's privileged container
+  reaches it over USB (`device: usb`).
+- **Uninstalling** keeps the driver ([Uninstalling](#uninstalling)).
+- **Checked** on a Gigabyte GA-N3160TN with Debian 13 (kernel 6.12.122) and
+  Secure Boot off: Frigate 0.18.2 found the TPU and detected in 16 to 19 ms.
+  Ubuntu, ARM64 boards and Secure Boot on are not checked.
+
+### x86 CPUs without AVX
+
+Many Intel Celeron and Pentium CPUs have no AVX, such as the Celeron N3160
+(`grep -cw avx /proc/cpuinfo` prints `0`). UNOS runs on them as on any AMD64
+host. Frigate 0.18.2 of the App Store runs and detects objects on a Coral, and
+its face recognition and license plate recognition work. Keep its semantic
+search off: it stops Frigate with "Fatal Python error: Illegal instruction",
+since the transformers library imports TensorFlow 2.19, whose builds need AVX.
+Training a custom classification model needs TensorFlow too and cannot work.
 
 ### Network Requirements
 
@@ -1114,6 +1185,13 @@ not write go with it, and the end shows them. This happens before the script
 removes `/opt/unos`: if the uninstallation stops while it undoes the disks
 (Ctrl-C, a dropped SSH session), the rule is still whole, and running the
 script again finishes it.
+
+The driver of a Coral Edge TPU that `install.sh` built
+([Google Coral Edge TPU](#google-coral-edge-tpu)) stays, and DKMS keeps
+building it for new kernels: it belongs to the host, and the apps' data stays
+too. The script prints how to remove it:
+`sudo dkms remove gasket/1.0-unos1 --all` and
+`sudo rm -rf /usr/src/gasket-1.0-unos1`.
 
 ---
 
