@@ -627,7 +627,7 @@ manager, encrypted backup uploads, health checks, CI checks).
   Such a video starts with a seek between two keyframes, and the Pi's H.264 decoder needed seconds
   to decode up to it while YouTube appended the fragment again, so the seek never ended and the
   screen stayed black. On the Pi, `tv/yt-seek.js` now moves a seek more than 0.5 s after a keyframe
-  on to the next keyframe, or back to the one before for a seek back.
+  on to the next keyframe, or back to the one before for a seek back or in the last fragment.
 
 ### Security
 - The web UI's image takes Alpine's security fixes at its build, over the packages of its Caddy base:

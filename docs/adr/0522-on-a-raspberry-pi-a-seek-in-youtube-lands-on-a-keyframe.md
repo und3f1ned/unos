@@ -18,16 +18,23 @@ On 2026-12-19 the owner reported that on the Raspberry Pi 400 (ADR-0521) YouTube
 ## Decision
 
 `tv/yt-seek.js` moves a seek of a MediaSource's video to a keyframe. It does this when the seek is more than 0.5 s after the keyframe before it:
-- **Where it goes.** A seek forward goes on to the next keyframe, a seek back to the keyframe before. A resume is a seek forward from 0.
-- **When.** As soon as that keyframe is buffered in the sound and the picture, at the end of an append.
-- **The keyframes.** They are the starts of the video SourceBuffers' fMP4 fragments, read from the boxes the page appends:
-  - each fragment's `tfdt`, plus the first sample's composition offset from `trun`;
+- **Where it goes.**
+  - A seek forward goes on to the next keyframe. A resume is a seek forward from 0.
+  - A seek back goes to the keyframe before.
+  - A seek in the last fragment goes back to its keyframe once the page ends the stream.
+- **When.** As soon as that keyframe is buffered in the sound and the picture: at the end of an append, or at the stream's end.
+- **The keyframes.** They are the starts of the fMP4 fragments of the video of the element's own MediaSource, found by its `blob:` URL. They are read from the boxes the page appends:
+  - each whole `moof`'s `tfdt`, plus its first sample's composition offset from `trun`;
   - in the track's timescale, from the init segment's `mdhd`;
-  - moved by the SourceBuffer's `timestampOffset`.
+  - moved by the SourceBuffer's `timestampOffset`;
+  - only when that first sample is a sync sample, by `trun`'s flags or `tfhd`'s defaults.
+
+  A `moof` cut off by the end of an append is not read; YouTube appends a fragment again whole.
 - **What it leaves alone.**
-  - The sound's fragments.
-  - The keyframes of a MediaSource that closed.
+  - A change of the time by less than 1 s: YouTube's own nudges over a gap or a stall.
+  - The page's seek back to the time the script just moved away from, which would otherwise go back and forth.
   - A seek that ended by itself.
+  - The sound's fragments, and another MediaSource's.
   - A video that is no MediaSource, such as the kiosk's own player.
 
 `tv/k1ext.c` loads it only when `K1_TV_KEYFRAME_SEEK` is `1`, and runs it in YouTube's main frame. `tv/Dockerfile.bcm2711` alone sets that variable. All four recipes copy the file, as they copy every kiosk file (`tv/AGENTS.md`).
@@ -38,11 +45,12 @@ On 2026-12-19 the owner reported that on the Raspberry Pi 400 (ADR-0521) YouTube
 
 - **The owner's video resumed and played on the Pi.** It started at 2974 s and went on at the next keyframe, 2975.34 s. Scrubbing forward and back during playback played on too.
 - **A seek on the Pi lands up to one fragment from its time**, about 3 to 7 s:
-  - a resume starts a little later than where the other device stopped;
+  - a resume starts a little later than where the other device stopped, or a little earlier in the last fragment;
   - a seek back starts a little earlier;
   - a SponsorBlock skip (`yt-noads.js`) ends a little after the segment it skips.
+- **A resume in the last fragment waits for the page to end the stream.** Until then it decodes from the keyframe, as without the script.
 - **The boards and the PC seek as before.** Their decoders keep up.
-- **The script depends on YouTube's packaging**: fMP4 fragments, each appended starting with its `moof`. With another packaging it finds no keyframes and changes nothing.
+- **The script depends on YouTube's packaging**: fMP4 fragments, each appended in a chunk that starts with a box. With another packaging it finds no keyframes and changes nothing.
 - **A quality change.** The keyframes of the representation before stay in the list. A seek to one that is no keyframe of the new representation decodes from that representation's keyframe, as without the script.
 - **Other stalls are not fixed.** YouTube also appends a fragment again during playback. On the Pi that may still make the picture stall for a moment.
 

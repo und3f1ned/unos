@@ -924,6 +924,14 @@ Open owner actions:
   video resumed at 2974 s went on at 2975.34 s and played, with sound; two other partly watched
   videos resumed; scrubbing forward and back during playback played on.
 - Tests first: the script's tests in `test_tv_kiosk.py` and the gating test failed before it existed.
+- A review in a fresh context (ADR-0017) found seven points, all fixed with a test that failed
+  before: several fragments in one append gave one keyframe; a `moof` cut off by an append's end
+  gave a keyframe a frame early; the keyframes were of the first open MediaSource, not the
+  element's; the page's own small changes of the time were moved, and its seek back to the time
+  moved away from would have been moved again; a stale `seeked` could drop a new seek, and a
+  missed one leave it pending during playback; a resume in the last fragment was never moved; a
+  fragment's first sample was taken for a sync sample without looking.
+
 ### 2026-12-18: The catalog's Traefik and Linkwarden PostgreSQL pins take the indexes their tags name (apps.pinned-catalog-images)
 
 - The Audit workflow's Catalog image tags job had failed since 2026-12-12 on two tags that their
