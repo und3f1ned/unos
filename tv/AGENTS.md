@@ -69,7 +69,9 @@ This folder is the build context of the four images, flat.
   seconds with nothing played and no key (ADR-0513). On a Raspberry Pi
   (`/dev/dri/by-path/platform-*v3d-render`), it passes the nodes of vc4 and v3d, the H.264
   decoder, the HEVC decoder with its media controller, and the sound of the HDMI port the
-  display is on (ADR-0521).
+  display is on (ADR-0521), and has vc4 keep that port connected until a boot, its hot plug
+  ignored (`force_hotplug`): a modeset while a TV had dropped the hot plug for a moment went to
+  DVI mode, without sound (ADR-0523).
 - `pc/`, the PC's host files (ADR-0513), each with the path it is installed as:
   - `pc/k1-tv-local.conf /etc/systemd/system/k1-tv.service.d/local.conf`: the data and videos
     folders, the sound card and the sleep timer's two delays (the kitchen PC's own copy names

@@ -6,6 +6,8 @@ significant step. Features and their state live in `feature-list.json`, decision
 
 ## Now
 
+- On 2026-12-19 (Log): the Raspberry Pi's kiosk no longer loses its sound when the TV comes on,
+  `device.kiosk-pi400-hotplug` with ADR-0523: vc4 keeps the display's port connected until a boot.
 - On 2026-12-19 (Log): YouTube on the Raspberry Pi 400 plays a video resumed where another device left
   it, `device.kiosk-pi400-resume` with ADR-0522: a seek lands on a keyframe, in the Pi's image only.
 - On 2026-12-18 (Log): the HDMI kiosk runs on the owner's Raspberry Pi 400 too, `device.kiosk-pi400`
@@ -900,12 +902,36 @@ Open owner actions:
     each board, once after the update to it, `sudo /opt/unos/deploy/kiosk.sh apply` (later updates do it);
     on the kitchen PC `sudo git clone https://github.com/und3f1ned/unos.git /srv/k1-tv/unos` once, then
     `sudo /srv/k1-tv/unos/deploy/kiosk.sh update` after each release. The Raspberry Pi 400
-    (`device.kiosk-pi400`, ADR-0521) runs the kiosk of 2026-12-18 and is updated as the kitchen PC is
+    (`device.kiosk-pi400`, ADR-0521) runs the kiosk of 2026-12-18, with the host script of
+    `device.kiosk-pi400-hotplug` (ADR-0523), and is updated as the kitchen PC is
     (`/srv/k1-tv/unos` is not cloned there yet). With the release that has it, on both boards and the
     PC: tty63 in front with its keyboard off while the kiosk shows, on the boards a CEC or IR Power
     turning the screen off, and a reboot check.
 
 ## Log
+
+### 2026-12-19: the Raspberry Pi's kiosk keeps its sound when the TV comes on (device.kiosk-pi400-hotplug, ADR-0523)
+
+- The owner: "the sound is gone". The player played to `vc4hdmi0`, and the remote's volume was at 100 % and not
+  muted. But debugfs's `hdmi0_regs` showed `HDMI_SCHEDULER_CONTROL` 0x000cb008: `MODE_HDMI` was clear, so the port
+  was in DVI mode, with no AVI infoframe sent. The screen had been turned on with Power at 13:33, with an HDMI event
+  from the TV during the blank before.
+- The cause, in the Raspberry Pi kernel's `vc4_hdmi.c` (6.18): a detect that reads the hot plug low clears the
+  EDID and `is_hdmi`, and the next modeset picks DVI from it. Nothing redoes the modeset when the hot plug comes back.
+- A screen off and on brought the sound back (0x000cb00b). Two such cycles, with blanks of 8 s and 35 s and the TV
+  left alone, stayed HDMI.
+- The fix: `start()` in `tv/k1-tv-host.sh` sets the port's bit in vc4's `force_hotplug`, and test_tv_kiosk.py
+  checks it. On the Pi, the parameter was set by hand and the new host script was installed
+  (`/usr/local/sbin/k1-tv`).
+- The review in a fresh context checked the kernel's paths and the bit of each port, and found two races at the
+  first start. With no port found connected, HDMI-A-1 would have been kept for good: now none is kept. A hot plug
+  back between `watch`'s check and the write would have stayed ignored and disconnected: `start()` now writes
+  `detect` to the port's status file after the write. Both are tested. The ADR now states that the HDMI mode needs an
+  EDID read at the probe, which the Pi's file always gives.
+- The reboot check: after `systemctl reboot` at 14:14, the host script had set `force_hotplug` to 1, the port was
+  connected and in HDMI mode (0x000cb00b), and the kiosk had started. Then the owner turned the TV off and on with
+  its remote and the Pi's screen off and on with Power: the sound stayed, the port was still in HDMI mode, and the
+  kernel logged no HDMI event. The owner's passwordless sudo on the Pi was removed afterwards.
 
 ### 2026-12-19: YouTube on the Raspberry Pi plays a resumed video (device.kiosk-pi400-resume, ADR-0522)
 

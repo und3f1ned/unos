@@ -623,6 +623,10 @@ manager, encrypted backup uploads, health checks, CI checks).
   a balance or a disk's removal that runs shows a pulsing dot in place of a spinner.
 
 ### Fixed
+- **The Raspberry Pi's kiosk keeps its sound when the TV comes on** (ADR-0523). A TV that dropped
+  HDMI's hot plug for a moment had the Pi's kernel forget the display's EDID, and a screen turned
+  on just then went to DVI mode, which carries no sound, until the next time it was turned on. The
+  kiosk now has the kernel keep the display's port connected and ignore its hot plug until a boot.
 - **YouTube on the Raspberry Pi plays a video resumed where another device left it** (ADR-0522).
   Such a video starts with a seek between two keyframes, and the Pi's H.264 decoder needed seconds
   to decode up to it while YouTube appended the fragment again, so the seek never ended and the

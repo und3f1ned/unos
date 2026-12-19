@@ -6283,6 +6283,24 @@
         "ADR-0510"
       ],
       "notes": "Prototyped on the owner's Pi 400 on 2026-12-19 with the script put into the running container, then checked on the image built there by deploy/kiosk.sh apply from a clone of the branch (PROGRESS.md Log): steps 1 and 2 passed (a resume at about 21:40 of a 1080p50 video, a video from its start, a scrub of 21 minutes forward). Open: step 3 on the boards and the kitchen PC, with the release that has it (supervisor/tests/test_tv_kiosk.py checks that only Dockerfile.bcm2711 sets K1_TV_KEYFRAME_SEEK)."
+    },
+    {
+      "id": "device.kiosk-pi400-hotplug",
+      "category": "device",
+      "description": "On a Raspberry Pi, the kiosk has vc4 keep the display's HDMI port connected until a boot and ignore its hot plug (force_hotplug, set by tv/k1-tv-host.sh), so a TV that drops the hot plug as it comes on no longer leaves the port in DVI mode, without sound",
+      "steps": [
+        "After a boot of the Pi with the display on HDMI-A-1, /sys/module/vc4/parameters/force_hotplug is 1 and the kiosk plays with sound",
+        "The TV turned off and on with its own remote, then the Pi's screen off and on with Power: the sound stays, and hdmi0_regs' HDMI_SCHEDULER_CONTROL has MODE_HDMI set"
+      ],
+      "verified_by": [
+        "supervisor/tests/test_tv_kiosk.py"
+      ],
+      "passes": true,
+      "adr": [
+        "ADR-0523",
+        "ADR-0521"
+      ],
+      "notes": "Found on the owner's Pi 400 on 2026-12-19 (PROGRESS.md Log): the port in DVI mode after a screen turned on. The host script, installed on the Pi by hand, set the parameter after a reboot on 2026-12-19, and both steps passed: the sound stayed through the TV's off and on and the screen's, the port in HDMI mode. Only the Pi's branch of start() changes: the boards and the PC take the same host script with a release."
     }
   ]
 }
