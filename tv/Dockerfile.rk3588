@@ -33,9 +33,12 @@ RUN git init -q /src/gst-rk && cd /src/gst-rk \
  && PKG_CONFIG_PATH=/opt/rk/lib/pkgconfig meson setup build --prefix=/opt/rk --libdir=lib --buildtype=release \
       -Drockchipmpp=enabled -Drga=disabled -Drkximage=disabled -Dkmssrc=disabled -Dvpxalphadec=disabled \
  && ninja -C build install
+# Arm's licence (LES-PRE-20769) lets the image be published with a copy of it, which comes along
+# (ADR-0527).
 RUN mkdir -p /opt/mali/lib \
  && base=https://raw.githubusercontent.com/JeffyCN/mirrors/$LIBMALI_COMMIT \
  && curl -fsSL -o /opt/mali/lib/libmali.so.1 "$base/lib/aarch64-linux-gnu/libmali-valhall-g610-g24p0-wayland-gbm.so" \
+ && curl -fsSL -o /opt/mali/END_USER_LICENCE_AGREEMENT.txt "$base/END_USER_LICENCE_AGREEMENT.txt" \
  && cd /opt/mali/lib \
  && for l in libEGL.so.1 libGLESv2.so.2 libGLESv1_CM.so.1 libgbm.so.1 libwayland-egl.so.1; do ln -s libmali.so.1 "$l"; done
 

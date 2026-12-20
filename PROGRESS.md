@@ -6,6 +6,9 @@ significant step. Features and their state live in `feature-list.json`, decision
 
 ## Now
 
+- On 2026-12-20 (Log): the HDMI kiosk ships with UNOS, `deploy.kiosk-ship` with ADR-0527: install.sh
+  installs it, a release publishes its images but the K1's, its data is in `/var/lib/unos/kiosk`. The pull
+  is checked at the first release that has the job `kiosk`.
 - On 2026-12-20 (Log): the HDMI kiosk is named `unos-kiosk`, `device.kiosk-rename` with ADR-0526. The
   N3160 runs it; the W3, the F3, the kitchen PC and the Pi 400 still run `k1-tv` until they are moved by hand.
 - On 2026-12-20 (Log): the HDMI kiosk shows and plays on a PC with an Intel GPU before Skylake,
@@ -916,6 +919,42 @@ Open owner actions:
     turning the screen off, and a reboot check.
 
 ## Log
+
+### 2026-12-20: The HDMI kiosk ships with UNOS (deploy.kiosk-ship, ADR-0527)
+
+- The owner asked for the kiosk to be part of UNOS's delivery, and chose: install.sh installs it on a
+  host with HDMI (opt-out `UNOS_KIOSK=0`), a release publishes the images of the PC, the W3 and the Pi
+  and the K1 builds its own, and the data is always on the system disk.
+- `deploy/kiosk.sh install` checks UNOS, an HDMI connector and the hardware of the recipe before any
+  change, and answers exit status 3 for a host it is not made for, which install.sh takes for no kiosk.
+  `apply` of a release pulls `unos-kiosk-<recipe>:<key>`, which the new job `kiosk` of `release.yml` builds
+  natively (`ubuntu-latest`, `ubuntu-24.04-arm`) only for a key that GHCR lacks. The key hashes `tv/` without
+  what `tv/.dockerignore` keeps out of the build (docs, the hosts' own files, the host pieces), so that a
+  change of those makes no host pull 1.4 GB and restart.
+  A board takes no image onto its system disk, pulled or built. The RK3588's image carries Arm's licence
+  of libmali, which its clause 1.2 asks of a redistribution.
+- The data folder moved to `/var/lib/unos/kiosk` (mode 0700), the caches to a 256 MiB tmpfs of the
+  container. A host with UNOS gets the boards' power rule; `UNOS_KIOSK_POWER=host` is passed only where
+  the unit's settings name it, the kitchen PC's `local.conf`.
+- Review in a fresh context: fixed, each with a test, the name of the image by the tree of `tv/` (a change
+  of its docs would have had every PC, W3 and Pi pull 1.4 GB and restart: now the key), `install` on a
+  host whose kiosk is stopped (it started it without the wait for it to stay up: now `enable` alone),
+  `UNOS_REGISTRY` that `update.sh` did not pass to the kiosk's unit, a Pi 4 with a 32-bit Docker (now no
+  kiosk, exit status 3), install.sh with a release from before `kiosk.sh` (now no kiosk and no warning)
+  and the docs that named the BPI-F3 alone as a board without a pool. Arm's licence is at the pinned
+  commit (HTTP 200, 10040 bytes). Left as they are: a failed `imagetools inspect` that is no missing image
+  builds and pushes the key's image again, as the job wheels does (ADR-0527); `mkdir -p -m 0700` leaves
+  the mode of a data folder that exists, such as a board's on the pool.
+- Checked on the owner's Celeron N3160 board with UNOS v0.1.5 (Intel HD 400, a 4K display on HDMI-A-3):
+  its hand-made kiosk removed (unit, settings, host script, power rule, images), `kiosk.sh install` of a
+  clone of the branch built `unos-kiosk:<key>` from `Dockerfile.x86`, installed the host pieces with the
+  power rule and enabled the service; the menu showed at 1920x1080, with `/var/lib/unos/kiosk` (mode 700) at
+  `/data`, the tmpfs `/cache` (256 MiB, Mesa's shader cache in it) and no `UNOS_KIOSK_POWER`. `kiosk.sh key`
+  gave the same key on macOS and on the board. Its videos folder came back in a `local.conf` of its own
+  (`UNOS_KIOSK_MEDIA=/srv/unos-kiosk/videos`). Not checked there: a reboot and the remote's Power (no
+  remote yet).
+- Not checked: the pull and the published images, until the first release with the job, whose three
+  packages the owner makes public (`docs/maintenance.md`).
 
 ### 2026-12-20: The HDMI kiosk is named unos-kiosk (device.kiosk-rename, ADR-0526)
 

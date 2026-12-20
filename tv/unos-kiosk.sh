@@ -7,7 +7,8 @@
 # starts it again at the menu; Power turns the screen off (kiosk-blank instead of Cog, while
 # /tmp/unos-kiosk/screen-off exists); the volume. The videos are the host's pools, read-only at /media,
 # and the shares of the LAN UNOS_KIOSK_LAN that open as guest (kiosk-media.py, ADR-0512). Data (cookies, the
-# sign-in, the volume) in /data.
+# sign-in, the volume) in /data; the caches (WebKit's, Mesa's shaders, GStreamer's registry) in /cache,
+# a tmpfs of the host script's, so that a visit writes nothing more to the host's disk (ADR-0527).
 set -u
 MENU=${MENU:-http://127.0.0.1:8090/}
 UA=${UA:-Mozilla/5.0 (SMART-TV; Linux; Tizen 6.0) AppleWebKit/537.36 (KHTML, like Gecko) SamsungBrowser/2.2 Chrome/76.0.3809.146 TV Safari/537.36}
@@ -50,7 +51,7 @@ for gpu in /sys/class/drm/card[0-9]*/device; do
   esac
 done
 python3 /usr/local/bin/remote-keys.py --apply "${REMOTE:-Remote}" || echo "unos-kiosk: no remote remapped" >&2
-export XDG_DATA_HOME=/data/share XDG_CACHE_HOME=/data/cache
+export XDG_DATA_HOME=/data/share XDG_CACHE_HOME=/cache
 mkdir -p "$XDG_DATA_HOME" "$XDG_CACHE_HOME" /tmp/unos-kiosk
 rm -f /tmp/unos-kiosk/screen-off
 # Cog's cursor, for an air mouse (a remote's mouse mode), only with a mouse: it is always on the

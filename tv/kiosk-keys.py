@@ -5,7 +5,7 @@ the page still gets every key, and acts on these:
       again at the menu;
   Power: the screen goes off. Cog ends, and unos-kiosk.sh runs kiosk-blank, which turns the display off,
       while /tmp/unos-kiosk/screen-off exists. Any key turns it on again, at the menu. With
-      UNOS_KIOSK_POWER=host (a PC, unos-kiosk-host.sh) Power is the host's: its logind suspends it, and the
+      UNOS_KIOSK_POWER=host (the kitchen PC, unos-kiosk-host.sh) Power is the host's: its logind suspends it, and the
       kiosk is as it was when the host wakes. With it too, any key or move touches /data/input (at
       most every 10 s), the last input that the host's sleep timer counts from;
   VOL+ / VOL- / mute: the sound's level. It goes to /tmp/unos-kiosk/volume ("level muted"), which

@@ -1385,6 +1385,8 @@ class TestUpdateScriptStartsTheKiosk:
         unit = re.search(r"--unit=(unos-kiosk-update-\d{8}-\d{6}) ", started)
         assert unit and f"journalctl -u {unit.group(1)}" in result.stdout
         assert " --collect " in started and " --setenv=HOME=/root " in started
+        # It pulls from UNOS's registry (ADR-0527).
+        assert " --setenv=UNOS_REGISTRY=ghcr.io/und3f1ned " in started
         assert started.endswith(f" {kiosk_host / 'install' / 'deploy' / 'kiosk.sh'} apply")
 
     def test_a_host_without_the_kiosk_gets_none(self, kiosk_host):
@@ -1446,7 +1448,15 @@ KIOSK_DOCKER_STUB = textwrap.dedent(
     }
     # docker-stops: Docker is gone once the new kiosk has started.
     if has docker-stops && [ -e "$STUB_DIR/runs" ]; then echo "Cannot connect to the Docker daemon" >&2; exit 1; fi
-    id_of() { case "$1" in sha256:*) echo "$1" ;; *) cat "$STUB_DIR/tags/${1##*:}" 2> /dev/null ;; esac; }
+    # An image of a registry (a name with a /) is a file of its own in $STUB_DIR/pulled.
+    pulled() { echo "$STUB_DIR/pulled/$(echo "$1" | tr '/:' '__')"; }
+    id_of() {
+      case "$1" in
+        sha256:*) echo "$1" ;;
+        */*) cat "$(pulled "$1")" 2> /dev/null ;;
+        *) cat "$STUB_DIR/tags/${1##*:}" 2> /dev/null ;;
+      esac
+    }
     case "$1 $2" in
       "image inspect")
         id=$(id_of "${@: -1}"); [ -n "$id" ] || exit 1
@@ -1459,8 +1469,14 @@ KIOSK_DOCKER_STUB = textwrap.dedent(
         if [ "$(grep -lxF "$id" "$STUB_DIR"/tags/* | wc -l)" -le 1 ] && grep -qs "^$id" "$STUB_DIR/container"; then
           echo "Error response from daemon: conflict: unable to remove repository reference" >&2; exit 1
         fi
-        case "$3" in sha256:*) ;; *) rm "$STUB_DIR/tags/${3##*:}" ;; esac ;;
+        case "$3" in sha256:*) ;; */*) rm "$(pulled "$3")" ;; *) rm "$STUB_DIR/tags/${3##*:}" ;; esac ;;
       "image ls") ls "$STUB_DIR/tags" ;;
+      "pull --quiet")
+        interrupt_at pull
+        if has pull-fails; then echo "Error response from daemon: manifest unknown" >&2; exit 1; fi
+        mkdir -p "$STUB_DIR/pulled"
+        echo "sha256:published-${3##*/}" > "$(pulled "$3")"; echo "$3" ;;
+      "version --format") cat "$STUB_DIR/arch" 2> /dev/null || echo amd64 ;;
       "info --format")
         if has no-docker; then echo "Cannot connect to the Docker daemon" >&2; exit 1; fi
         if has containerd-store; then store=io.containerd.snapshotter.v1; else store=btrfs; fi
@@ -1620,9 +1636,11 @@ class TestKioskScript:
         return [call for call in calls if call.startswith(prefixes)]
 
     @staticmethod
-    def _tree(board):
-        return subprocess.run(["git", "rev-parse", "HEAD:tv"], cwd=board / "checkout", check=True, text=True,
-                              capture_output=True, env=_without_git_variables(os.environ)).stdout.strip()
+    def _key(board):
+        """The name of the image of the checkout's tv/: image_key of kiosk.sh."""
+        return subprocess.run(["bash", "-c", '. "$1"; CHECKOUT="$2"; image_key', "kiosk", board / "kiosk-lib.sh",
+                               board / "checkout"], check=True, text=True, capture_output=True,
+                              env=_without_git_variables(os.environ)).stdout.strip()
 
     def _move(self, board, changes, tag=NEWER):
         """A release `tag` with `changes` ({file of tv/: text added at its end}), which the checkout is moved to."""
@@ -1648,7 +1666,7 @@ class TestKioskScript:
         assert (context / "kiosk-media.py").read_text().endswith("# new\n")
         assert stat.S_IMODE((context / "kiosk-media.py").stat().st_mode) & 0o022 == 0  # as in a checkout
         tags = self._tags(board)
-        assert tags["previous"] == self.OLD_IMAGE and tags["latest"] == tags[self._tree(board)] != self.OLD_IMAGE
+        assert tags["previous"] == self.OLD_IMAGE and tags["latest"] == tags[self._key(board)] != self.OLD_IMAGE
         for file, path in self.PIECES.items():
             assert (board / "host" / path).read_bytes() == (board / "seed" / "tv" / file).read_bytes()
             assert stat.S_IMODE((board / "host" / path).stat().st_mode) == (0o755 if path.startswith("usr") else 0o644)
@@ -1665,21 +1683,126 @@ class TestKioskScript:
         # Nor the build's output, which a unit writes to the journal.
         assert "a line of the build's output" not in result.stdout + result.stderr
 
-    @pytest.mark.parametrize("node, recipe", [
-        (None, "Dockerfile"),
-        ("mpp_service", "Dockerfile.rk3588"),
-        ("dri/by-path/pci-0000:00:02.0-card", "Dockerfile.x86"),
-        ("dri/by-path/platform-fec00000.v3d-render", "Dockerfile.bcm2711"),
-    ])
-    def test_the_recipe_is_the_one_of_the_hosts_devices(self, board, node, recipe):
-        if node:
-            (board / "host/dev" / node).write_text("")
+    NODES = {"Dockerfile": None, "Dockerfile.rk3588": "mpp_service", "Dockerfile.x86": "dri/by-path/pci-0000:00:02.0-card",
+             "Dockerfile.bcm2711": "dri/by-path/platform-fec00000.v3d-render"}
+
+    def _host_of(self, board, recipe):
+        if self.NODES[recipe]:
+            (board / "host/dev" / self.NODES[recipe]).write_text("")
+
+    def _between_releases(self, board, changes=None):
+        """A commit after the release, with `changes` of tv/: a branch that a host tries before its tag."""
+        for file, text in (changes or {"kiosk-media.py": "# a fix\n"}).items():
+            with (board / "seed" / "tv" / file).open("a") as f:
+                f.write(text)
+        _git("commit", "-qam", "a fix", cwd=board / "seed")
+        _git("push", "-q", "origin", "main", cwd=board / "seed")
+        _git("fetch", "-q", "origin", cwd=board / "checkout")
+        _git("-c", "advice.detachedHead=false", "checkout", "-q", "--detach", "origin/main", cwd=board / "checkout")
+
+    def test_a_change_of_tv_that_no_image_sees_brings_no_new_image(self, board):
+        # tv/.dockerignore (ADR-0527): the docs, the hosts' own files, the test tools and the host pieces, which a
+        # host installs apart. A host of a release would pull 1.4 GB for it otherwise, and restart.
+        assert self._run(board)[0].returncode == 0
+        key = self._key(board)
+        self._move(board, {"AGENTS.md": "More words.\n", "pc/unos-kiosk-grub.cfg": "# new\n",
+                           "pi/unos-kiosk-local.conf": "# new\n", "test-tools/keylog.py": "# new\n"})
+
+        result, calls = self._run(board)
+
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert self._key(board) == key
+        assert self._of(calls, "docker build ", "docker pull ", "systemctl restart ") == []
+
+    def test_a_change_of_a_host_piece_alone_restarts_the_kiosk_with_the_same_image(self, board):
+        assert self._run(board)[0].returncode == 0
+        image = self._tags(board)["latest"]
+        self._move(board, {"unos-kiosk-host.sh": "# new\n"})
+
+        result, calls = self._run(board)
+
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert self._of(calls, "docker build ", "docker pull ") == []
+        assert len(self._of(calls, "systemctl restart ")) == 1 and self._tags(board)["latest"] == image
+
+    @pytest.mark.parametrize("change", ["kiosk-media.py", "Dockerfile.x86", "www/menu.html", ".dockerignore"])
+    def test_a_change_of_what_an_image_sees_names_a_new_image(self, board, change):
+        key = self._key(board)
+        self._move(board, {change: "\n"})
+
+        assert self._key(board) != key
+
+    def test_the_key_is_printed_for_release_yml(self, board):
+        command, env = self._command(board, "key")
+        result = subprocess.run(command, check=False, env=env, capture_output=True, text=True, timeout=30)
+
+        assert result.returncode == 0, result.stderr
+        assert re.fullmatch(r"[0-9a-f]{40}\n", result.stdout) and result.stdout.strip() == self._key(board)
+        assert (board / "stub" / "calls").read_text() == ""
+
+    @pytest.mark.parametrize("recipe", ["Dockerfile", "Dockerfile.rk3588", "Dockerfile.x86", "Dockerfile.bcm2711"])
+    def test_a_checkout_between_releases_builds_the_recipe_of_the_hosts_devices(self, board, recipe):
+        self._host_of(board, recipe)
+        self._between_releases(board)
 
         result, calls = self._run(board)
 
         assert result.returncode == 0, result.stdout + result.stderr
         (build,) = self._of(calls, "docker build ")
         assert re.search(rf" -f \S+/tv/{re.escape(recipe)} ", build), build
+        assert self._of(calls, "docker pull ") == []
+
+    @pytest.mark.parametrize("recipe, package", [("Dockerfile.rk3588", "unos-kiosk-rk3588"),
+                                                 ("Dockerfile.x86", "unos-kiosk-x86"),
+                                                 ("Dockerfile.bcm2711", "unos-kiosk-bcm2711")])
+    def test_a_release_pulls_the_image_of_its_tv_that_release_yml_published(self, board, recipe, package):
+        self._host_of(board, recipe)
+        tree = self._key(board)
+        ref = f"ghcr.io/und3f1ned/{package}:{tree}"
+
+        result, calls = self._run(board)
+
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert self._of(calls, "docker build ") == []
+        assert self._of(calls, "docker pull ") == [f"docker pull --quiet {ref}"]
+        # Under the name of its tree, as a build's, and only there: the next run finds it by that name.
+        assert calls.index(f"docker image tag {ref} unos-kiosk:{tree}") < calls.index(f"docker image rm {ref}")
+        tags = self._tags(board)
+        assert tags["latest"] == tags[tree] == f"sha256:published-{package}:{tree}"
+        assert tags["previous"] == self.OLD_IMAGE
+        assert not list((board / "stub" / "pulled").iterdir())
+        assert self._of(calls, "systemctl restart ") == ["systemctl restart unos-kiosk.service"]
+
+    def test_the_k1_builds_its_own_image_also_from_a_release(self, board):
+        # Its PowerVR libraries may not be published (ADR-0520): release.yml builds no image of Dockerfile.
+        result, calls = self._run(board)
+
+        assert result.returncode == 0, result.stdout + result.stderr
+        (build,) = self._of(calls, "docker build ")
+        assert " -f " in build and "/tv/Dockerfile " in build
+        assert self._of(calls, "docker pull ") == []
+
+    def test_the_registry_is_that_of_unos_registry(self, board):
+        self._host_of(board, "Dockerfile.x86")
+
+        result, calls = self._run(board, UNOS_REGISTRY="registry.example/someone")
+
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert self._of(calls, "docker pull ") == [f"docker pull --quiet registry.example/someone/unos-kiosk-x86:{self._key(board)}"]
+
+    def test_a_pull_that_fails_changes_nothing(self, board):
+        # A release whose images are not public yet, or no network: no build instead, which takes a PC half an hour.
+        self._host_of(board, "Dockerfile.x86")
+        self._move(board, {"kiosk-media.py": "# new\n", "unos-kiosk-host.sh": "# new\n"})
+        before = self._tags(board)
+
+        result, calls = self._run(board, scenario=["pull-fails"])
+
+        assert result.returncode == 1 and "The old kiosk stays" in result.stderr
+        assert "manifest unknown" in result.stderr
+        assert self._tags(board) == before
+        assert not self._installed(board, "unos-kiosk-host.sh").endswith("# new\n")
+        assert self._of(calls, "docker build ", "systemctl restart ", "docker image tag ") == []
 
     def test_an_unchanged_kiosk_is_neither_built_nor_restarted_again(self, board):
         assert self._run(board)[0].returncode == 0
@@ -1691,11 +1814,12 @@ class TestKioskScript:
         assert self._of(calls, "docker build ", "docker image tag ", "systemctl restart ", "systemctl daemon") == []
         assert self._tags(board) == before
 
-    def test_a_change_that_is_not_in_the_image_restarts_nothing(self, board):
+    def test_a_new_key_whose_image_is_the_same_restarts_nothing(self, board):
+        # A comment in tv/.dockerignore names a new image, which a build from the cache gives the same ID.
         assert self._run(board)[0].returncode == 0
         before = self._tags(board)
-        old_tree = self._tree(board)
-        self._move(board, {"AGENTS.md": "new\n"})
+        old_tree = self._key(board)
+        self._move(board, {".dockerignore": "# new\n"})
 
         result, calls = self._run(board)
 
@@ -1705,7 +1829,7 @@ class TestKioskScript:
         # The image has the name of the tv/ it was built from, for the next run; that of the one before goes,
         # and what the owner named stays.
         after = self._tags(board)
-        assert after == {**{k: v for k, v in before.items() if k != old_tree}, self._tree(board): before["latest"]}
+        assert after == {**{k: v for k, v in before.items() if k != old_tree}, self._key(board): before["latest"]}
         assert after["2026-12-04"] == "sha256:kept-by-hand"
 
     def test_the_way_back_to_the_release_before_builds_nothing(self, board):
@@ -1773,7 +1897,21 @@ class TestKioskScript:
         assert sorted(named) == sorted([panic, watchdog])
         assert (host / panic[1:]).read_text() == "older\n" and not (host / watchdog[1:]).exists()
 
-    def test_a_raspberry_pi_builds_on_its_one_disk_and_names_its_own_files_that_differ(self, board):
+    def test_a_pc_with_unos_turns_the_screen_off_with_power_as_a_board_does_and_has_no_own_files(self, board):
+        # Its remote's Power must not power off the NAS, nor suspend it: the boards' rule, and no tv/pc/, whose
+        # files suspend the kitchen PC and change its boot (ADR-0527).
+        host = board / "host"
+        (host / "dev/dri/by-path/pci-0000:00:02.0-card").write_text("")
+        (host / "etc/systemd/system/unos.service").write_text("[Unit]\n")
+        (host / self.PIECES["unos-kiosk-power.rules"]).unlink()
+
+        result, _ = self._run(board, scenario=["one-disk"])
+
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert self._installed(board, "unos-kiosk-power.rules") == (REPO_ROOT / "tv" / "unos-kiosk-power.rules").read_text()
+        assert "install it by hand" not in result.stdout
+
+    def test_a_raspberry_pi_takes_its_image_onto_its_one_disk_and_names_its_own_files_that_differ(self, board):
         host = board / "host"
         (host / "dev/dri/by-path/platform-fec00000.v3d-render").write_text("")
         (host / self.PIECES["unos-kiosk-power.rules"]).unlink()
@@ -1782,8 +1920,7 @@ class TestKioskScript:
         result, calls = self._run(board, scenario=["one-disk"])
 
         assert result.returncode == 0, result.stdout + result.stderr
-        (build,) = self._of(calls, "docker build ")
-        assert "/tv/Dockerfile.bcm2711 " in build
+        assert self._of(calls, "docker pull ") == [f"docker pull --quiet ghcr.io/und3f1ned/unos-kiosk-bcm2711:{self._key(board)}"]
         # Its remote's Power turns the screen off, as a board's: it gets the boards' rule.
         assert self._installed(board, "unos-kiosk-power.rules") == (REPO_ROOT / "tv" / "unos-kiosk-power.rules").read_text()
         assert re.findall(r"^kiosk: differs from (\S+), install it by hand: (\S+)$", result.stdout, re.M) == [
@@ -1856,7 +1993,7 @@ class TestKioskScript:
         else:
             assert result.returncode == 1 and "The old kiosk runs again" in result.stderr
             assert self._tags(board)["latest"] == before["latest"] == self.OLD_IMAGE
-        assert set(self._tags(board)) == {"latest", "previous", "2026-12-04", *([self._tree(board)] if runs else [])}
+        assert set(self._tags(board)) == {"latest", "previous", "2026-12-04", *([self._key(board)] if runs else [])}
         assert self._run(board)[0].returncode == (0 if runs else 1)
 
     def test_a_first_kiosk_that_does_not_stay_up_is_not_taken_for_installed(self, board):
@@ -1897,15 +2034,18 @@ class TestKioskScript:
         assert result.returncode == 0, result.stdout + result.stderr
         assert calls.index("systemctl reset-failed unos-kiosk.service") < calls.index("systemctl restart unos-kiosk.service")
 
+    @pytest.mark.parametrize("recipe", ["Dockerfile", "Dockerfile.rk3588"])
     @pytest.mark.parametrize("scenario", [["one-disk"], ["containerd-store"]],
                              ids=["docker-on-the-system-disk", "containerd-on-the-system-disk"])
-    def test_a_board_builds_nothing_on_its_system_disk(self, board, scenario):
+    def test_a_board_puts_no_image_on_its_system_disk(self, board, scenario, recipe):
+        # Built (the K1) or pulled (the W3): either writes a gigabyte to its eMMC (ADR-0520).
+        self._host_of(board, recipe)
         self._move(board, {"unos-kiosk-host.sh": "# new\n"})
 
         result, calls = self._run(board, scenario=scenario)
 
         assert result.returncode == 1 and "system disk" in result.stderr
-        assert self._of(calls, "docker build ", "docker image tag ", "systemctl restart ") == []
+        assert self._of(calls, "docker build ", "docker pull ", "docker image tag ", "systemctl restart ") == []
         assert not self._installed(board, "unos-kiosk-host.sh").endswith("# new\n")
 
     def test_containerds_root_on_the_pool_is_read_from_its_configuration(self, board):
@@ -1958,7 +2098,135 @@ class TestKioskScript:
         assert waiting.returncode == 0, output
         assert "docker build" in (board / "stub" / "calls").read_text()
 
-    @pytest.mark.parametrize("args", [(), ("install",), ("apply", "v1.3.0")])
+    def _unos_host(self, board, recipe="Dockerfile.x86", compatible=None, vendor="0x8086", arch=None):
+        """The sandbox's host as one that has just installed UNOS and has no kiosk yet, with the devices of
+        `recipe`, an HDMI port, the device tree's `compatible`, the vendor of its PCI graphics and the
+        architecture of its Docker (that of the recipe's image by default)."""
+        host = board / "host"
+        (board / "stub" / "arch").write_text(
+            arch or {"Dockerfile": "riscv64", "Dockerfile.x86": "amd64"}.get(recipe, "arm64"))
+        for path in self.PIECES.values():
+            (host / path).unlink()
+        (host / "etc/systemd/system/unos.service").write_text("[Unit]\n")
+        (board / "stub" / "service").write_text("inactive\n")
+        (board / "stub" / "tags" / "latest").unlink()
+        (board / "stub" / "container").unlink()
+        self._host_of(board, recipe)
+        if recipe == "Dockerfile.rk3588":
+            (host / "dev/mali0").write_text("")
+        if recipe == "Dockerfile.x86":
+            (host / "sys/class/drm/card1/device").mkdir(parents=True)
+            (host / "sys/class/drm/card1/device/vendor").write_text(f"{vendor}\n")
+        compatible = compatible or {"Dockerfile": "spacemit,k1-x", "Dockerfile.rk3588": "rockchip,rk3588",
+                                    "Dockerfile.bcm2711": "brcm,bcm2711"}.get(recipe)
+        if compatible:
+            (host / "proc/device-tree").mkdir(parents=True)
+            (host / "proc/device-tree/compatible").write_text(f"vendor,board\0{compatible}\0")
+
+    @pytest.mark.parametrize("recipe", ["Dockerfile", "Dockerfile.rk3588", "Dockerfile.x86", "Dockerfile.bcm2711"])
+    def test_install_gives_a_host_with_unos_and_hdmi_its_first_kiosk(self, board, recipe):
+        self._unos_host(board, recipe)
+
+        result, calls = self._run(board, "install", scenario=["one-disk"] if recipe in ("Dockerfile.x86", "Dockerfile.bcm2711") else ())
+
+        assert result.returncode == 0, result.stdout + result.stderr
+        for file, path in self.PIECES.items():
+            assert (board / "host" / path).read_bytes() == (REPO_ROOT / "tv" / file).read_bytes()
+            assert stat.S_IMODE((board / "host" / path).stat().st_mode) == (0o755 if path.startswith("usr") else 0o644)
+        assert self._tags(board)["latest"] == self._tags(board)[self._key(board)]
+        assert len(self._of(calls, "docker build ", "docker pull ")) == 1
+        assert calls.index("systemctl daemon-reload") < calls.index("systemctl enable --now unos-kiosk.service")
+        assert self._of(calls, "systemctl restart ") == []
+        assert "install it by hand" not in result.stdout
+
+    def test_install_on_a_host_that_has_its_kiosk_applies_it(self, board):
+        (board / "host/etc/systemd/system/unos.service").write_text("[Unit]\n")
+        (board / "host/proc/device-tree").mkdir(parents=True)
+        (board / "host/proc/device-tree/compatible").write_text("spacemit,k1-x\0")
+        (board / "stub" / "arch").write_text("riscv64")
+        self._move(board, {"kiosk-media.py": "# new\n"})
+
+        result, calls = self._run(board, "install")
+
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert len(self._of(calls, "systemctl restart ")) == 1
+        assert self._of(calls, "systemctl enable ") == ["systemctl enable --quiet unos-kiosk.service"]
+
+    def test_install_on_a_host_whose_kiosk_is_stopped_leaves_it_stopped_and_enables_it_for_the_boot(self, board):
+        # No start without the wait for it to stay up, which a restart of apply has.
+        (board / "host/etc/systemd/system/unos.service").write_text("[Unit]\n")
+        (board / "host/proc/device-tree").mkdir(parents=True)
+        (board / "host/proc/device-tree/compatible").write_text("spacemit,k1-x\0")
+        (board / "stub" / "arch").write_text("riscv64")
+        (board / "stub" / "service").write_text("inactive\n")
+        self._move(board, {"kiosk-media.py": "# new\n"})
+
+        result, calls = self._run(board, "install")
+
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert self._of(calls, "systemctl restart ", "systemctl start ") == []
+        assert self._of(calls, "systemctl enable ") == ["systemctl enable --quiet unos-kiosk.service"]
+        assert "stays so" in result.stdout
+
+    @pytest.mark.parametrize("recipe, change", [
+        ("Dockerfile.x86", "no-hdmi"),
+        ("Dockerfile.x86", "an-amd-gpu"),  # the PC's image has Intel's drivers alone
+        ("Dockerfile", "another-board"),  # an ARM or RISC-V board that is no K1
+        ("Dockerfile.rk3588", "rk3568"),  # another Rockchip SoC, whose Mali is no G610
+        ("Dockerfile.rk3588", "no-kbase"),  # a mainline kernel: libmali needs the vendor kernel's kbase
+        ("Dockerfile.bcm2711", "raspberry-pi-5"),  # other decoders, which the Pi 4's image does not use
+        ("Dockerfile.bcm2711", "a-32-bit-system"),  # its Docker runs arm images, and the Pi 4's is arm64
+    ])
+    def test_install_gives_no_kiosk_to_a_host_it_is_not_made_for(self, board, recipe, change):
+        compatible = {"another-board": "allwinner,sun50i-h616", "rk3568": "rockchip,rk3568",
+                      "raspberry-pi-5": "brcm,bcm2712"}.get(change)
+        self._unos_host(board, recipe, compatible=compatible, vendor="0x1002" if change == "an-amd-gpu" else "0x8086",
+                        arch="arm" if change == "a-32-bit-system" else None)
+        if change == "no-hdmi":
+            shutil.rmtree(board / "host/sys/class/drm/card1-HDMI-A-1")
+        if change == "no-kbase":
+            (board / "host/dev/mali0").unlink()
+
+        result, calls = self._run(board, "install")
+
+        assert result.returncode == 3, result.stdout + result.stderr
+        assert "no HDMI kiosk for this host" in result.stdout
+        # Only Docker's architecture is read.
+        assert [call for call in calls if not call.startswith("docker version ")] == []
+        assert not (board / "host" / self.PIECES["unos-kiosk.service"]).exists()
+
+    def test_install_leaves_a_host_without_unos_to_the_owner(self, board):
+        # The kitchen PC and the Raspberry Pi 400 get their own files by hand (tv/AGENTS.md).
+        self._unos_host(board)
+        (board / "host/etc/systemd/system/unos.service").unlink()
+
+        result, calls = self._run(board, "install")
+
+        assert result.returncode == 1 and "by hand" in result.stderr
+        assert calls == []
+
+    @pytest.mark.parametrize("recipe", ["Dockerfile", "Dockerfile.rk3588"])
+    def test_install_on_a_board_whose_docker_is_on_its_system_disk_installs_nothing_yet(self, board, recipe):
+        self._unos_host(board, recipe)
+
+        result, calls = self._run(board, "install", scenario=["one-disk"])
+
+        assert result.returncode == 1 and "system disk" in result.stderr
+        assert "kiosk.sh install" in result.stderr
+        assert not (board / "host" / self.PIECES["unos-kiosk.service"]).exists()
+        assert self._of(calls, "docker build ", "docker pull ", "systemctl enable ") == []
+
+    def test_a_kiosk_installed_while_nothing_watched_it_starts_once_enabled(self, board):
+        # No wait for it to stay up: with no display it starts no container, and a later display starts it.
+        self._unos_host(board)
+        (board / "host/sys/class/drm/card1-HDMI-A-1/status").write_text("disconnected\n")
+
+        result, calls = self._run(board, "install", scenario=["one-disk"])
+
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert calls[-1] == "systemctl enable --now unos-kiosk.service"
+
+    @pytest.mark.parametrize("args", [(), ("remove",), ("install", "now"), ("apply", "v1.3.0"), ("key", "HEAD")])
     def test_other_arguments_print_the_usage(self, board, args):
         command, env = self._command(board, *args)
         result = subprocess.run(command, check=False, env=env, capture_output=True, text=True, timeout=30)
@@ -3746,6 +4014,84 @@ class TestCoralDriver:
         assert "\n    print_coral_notice\n" in completion
 
 
+class TestInstallTheKiosk:
+    """install_kiosk of install.sh (ADR-0527): `deploy/kiosk.sh install` of the checkout, unless UNOS_KIOSK=0.
+    Whatever becomes of the kiosk, UNOS stays installed."""
+
+    def _run(self, tmp_path, status=0, script=True, **env):
+        install = tmp_path / "install"
+        (install / "deploy").mkdir(parents=True)
+        if script:
+            kiosk = install / "deploy" / "kiosk.sh"
+            kiosk.write_text(f'#!/bin/bash\necho "kiosk.sh $*" >> "{tmp_path}/calls"\necho "kiosk: the reason"\nexit {status}\n')
+            kiosk.chmod(0o755)
+        (tmp_path / "calls").write_text("")
+        result = subprocess.run(
+            # install.sh's `set -e` holds while the function runs.
+            ["bash", "-c", '. "$LIB"; [[ $- == *e* ]] || exit 99; install_kiosk; echo "kiosk state: $KIOSK_STATE"'],
+            env={**os.environ, "LIB": str(_install_lib(tmp_path, [])), "UNOS_INSTALL_DIR": str(install), **env},
+            stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30)
+        return result, (tmp_path / "calls").read_text().splitlines()
+
+    @staticmethod
+    def _text(result):
+        return " ".join(re.sub(r"\x1b\[[0-9;]*m", "", result.stdout).split())
+
+    def test_a_host_gets_the_kiosk(self, tmp_path):
+        result, calls = self._run(tmp_path)
+
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert calls == ["kiosk.sh install"]
+        assert "kiosk state: installed" in self._text(result)
+
+    def test_a_host_the_kiosk_is_not_made_for_gets_none_without_a_warning(self, tmp_path):
+        result, calls = self._run(tmp_path, status=3)
+
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert calls == ["kiosk.sh install"]
+        assert "WARN" not in result.stdout and "kiosk state: none" in self._text(result)
+        assert "kiosk: the reason" in result.stdout
+
+    def test_a_kiosk_that_fails_leaves_unos_installed_and_says_how_to_try_again(self, tmp_path):
+        result, _ = self._run(tmp_path, status=1)
+
+        assert result.returncode == 0, result.stdout + result.stderr
+        text = self._text(result)
+        assert "WARN" in text and f"sudo {tmp_path / 'install'}/deploy/kiosk.sh install" in text
+        assert "kiosk state: failed" in text
+
+    def test_a_release_from_before_kiosk_sh_installs_none(self, tmp_path):
+        # install.sh of main checks out the newest release, which until the one after ADR-0527 has no kiosk.sh.
+        result, _ = self._run(tmp_path, script=False)
+
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert "WARN" not in result.stdout and "kiosk state: none" in self._text(result)
+
+    def test_unos_kiosk_0_installs_none(self, tmp_path):
+        result, calls = self._run(tmp_path, UNOS_KIOSK="0")
+
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert calls == [] and "UNOS_KIOSK=0" in self._text(result)
+
+    def test_main_installs_it_once_unos_runs_and_the_end_says_what_a_remote_needs(self):
+        # Last, so that UNOS runs while the image is pulled or built; the end names the remote's dongle, plugged in
+        # before the power rule was there (tv/AGENTS.md).
+        script = (REPO_ROOT / "deploy" / "install.sh").read_text()
+        body = re.search(r"^main\(\) \{\n(.*?)^\}", script, re.M | re.S).group(1)
+        steps = [line.strip() for line in body.splitlines() if line.strip() and not line.strip().startswith("#")]
+        completion = re.search(r"^print_completion\(\) \{\n(.*?)^\}", script, re.M | re.S).group(1)
+
+        assert steps.index("wait_for_services") < steps.index("install_kiosk") < steps.index("print_completion")
+        assert "\n    print_kiosk_notice\n" in completion
+        notice = re.search(r"^print_kiosk_notice\(\) \{\n(.*?)^\}", script, re.M | re.S).group(1)
+        assert "dongle" in notice and "Power" in notice
+
+    def test_the_guide_names_the_setting(self):
+        guide = (REPO_ROOT / "docs" / "INSTALL.md").read_text()
+
+        assert re.search(r"^\| `UNOS_KIOSK` \| `1` \|", guide, re.M)
+
+
 class TestInstallTakesTheNewestRelease:
     """download_unos of install.sh: the newest release tag v<x.y.z> of the repository, checked out
     detached (ADR-0050)."""
@@ -3829,7 +4175,7 @@ def test_the_kiosk_script_names_releases_as_update_does():
 
 def test_install_and_update_take_the_same_registry_and_release_tags():
     for line, scripts in (
-            ('UNOS_REGISTRY="${UNOS_REGISTRY:-ghcr.io/und3f1ned}"', ("install.sh", "update.sh")),
+            ('UNOS_REGISTRY="${UNOS_REGISTRY:-ghcr.io/und3f1ned}"', ("install.sh", "update.sh", "kiosk.sh")),
             ("RELEASE_TAG='^v(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$'",
              ("install.sh", "update.sh", "kiosk.sh"))):
         for script in scripts:
@@ -4357,14 +4703,20 @@ class TestUninstallScript:
         (host / "unos-kiosk.service.d").mkdir()
         (host / "unos-kiosk.service.d" / "local.conf").write_text("[Service]\n")
 
+        data = tmp_path / "var-lib-unos-kiosk"
+        (data / "share").mkdir(parents=True)
+        (data / "volume").write_text("40\n")
+
         result, calls, _ = self._run(
-            tmp_path, f'KIOSK_UNIT="{unit}"; KIOSK_SCRIPT="{script}"; KIOSK_RULE="{rule}"; remove_kiosk',
+            tmp_path, f'KIOSK_UNIT="{unit}"; KIOSK_SCRIPT="{script}"; KIOSK_RULE="{rule}"; KIOSK_DATA="{data}"; remove_kiosk',
             stubs={"udevadm": _LOGGER})
 
         assert result.returncode == 0, result.stdout + result.stderr
         assert calls == ["systemctl disable --now unos-kiosk.service", "systemctl daemon-reload",
                          "udevadm control --reload"]
         assert list(host.iterdir()) == []
+        # The sign-in and the cookies on the system disk go (ADR-0527); a pool's data folder stays.
+        assert not data.exists()
 
     def test_a_host_without_the_kiosk_has_none_removed(self, tmp_path):
         result, calls, _ = self._run(tmp_path, f'KIOSK_UNIT="{tmp_path / "none.service"}"; remove_kiosk',
@@ -4383,6 +4735,7 @@ class TestUninstallScript:
         assert 'KIOSK_UNIT="/etc/systemd/system/unos-kiosk.service"' in script
         assert 'KIOSK_SCRIPT="/usr/local/sbin/unos-kiosk"' in script
         assert 'KIOSK_RULE="/etc/udev/rules.d/72-unos-kiosk-power.rules"' in script
+        assert 'KIOSK_DATA="/var/lib/unos/kiosk"' in script
 
     def test_main_removes_the_samba_passwords_once_unos_has_stopped_and_before_samba_is_restored(self):
         script = (REPO_ROOT / "deploy" / "uninstall.sh").read_text()
@@ -7883,22 +8236,25 @@ class TestReleaseWorkflow:
         # The first job checks it first; every other job runs after it.
         jobs = _release_jobs()
         assert "needs" not in jobs["wheels"]
-        assert jobs["images"]["needs"] == "wheels" and jobs["release"]["needs"] == "images"
+        assert jobs["images"]["needs"] == "wheels" and jobs["kiosk"]["needs"] == "wheels"
+        # A release is listed once all its images, the kiosk's included, are there.
+        assert jobs["release"]["needs"] == ["images", "kiosk"]
         assert jobs["wheels"]["steps"][0]["name"] == "Check the tag"
 
         result, _ = _run_release_step(tmp_path, "wheels", "Check the tag", tag=tag)
 
         assert (result.returncode == 0) is passes, result.stdout
 
-    def test_only_the_wheels_and_images_jobs_may_push_packages_and_only_the_release_job_write(self):
+    def test_only_the_wheels_images_and_kiosk_jobs_may_push_packages_and_only_the_release_job_write(self):
         workflow = yaml.safe_load(RELEASE_WORKFLOW.read_text())
         jobs = workflow["jobs"]
 
         assert workflow["permissions"] == {"contents": "read"}
         assert jobs["wheels"]["permissions"] == {"contents": "read", "packages": "write"}
         assert jobs["images"]["permissions"] == {"contents": "read", "packages": "write"}
+        assert jobs["kiosk"]["permissions"] == {"contents": "read", "packages": "write"}
         assert jobs["release"]["permissions"] == {"contents": "write"}
-        assert set(jobs) == {"wheels", "images", "release"}
+        assert set(jobs) == {"wheels", "images", "kiosk", "release"}
 
     def test_every_job_ends_within_githubs_limit_of_six_hours(self):
         # A hosted job is cancelled after 360 minutes; the cold build of the riscv64 wheels under QEMU
@@ -7913,7 +8269,7 @@ class TestReleaseWorkflow:
         checkouts = [step for job in _release_jobs().values() for step in job["steps"]
                      if step.get("uses", "").startswith("actions/checkout@")]
 
-        assert [step["with"] for step in checkouts] == [{"persist-credentials": False}] * 2
+        assert [step["with"] for step in checkouts] == [{"persist-credentials": False}] * 3
         assert _unpinned_actions(text) == []
         # No action beyond those the CI workflow pins: QEMU comes from a pinned image, the wheels'
         # cache is GHCR.
@@ -7950,7 +8306,7 @@ class TestReleaseWorkflow:
         assert _release_step("wheels", "Set up QEMU")["run"] == _release_step("images", "Set up QEMU")["run"]
         assert "QEMU image of `.github/workflows/release.yml` (`tonistiigi/binfmt`)" in maintenance
 
-    @pytest.mark.parametrize("job", ["wheels", "images"])
+    @pytest.mark.parametrize("job", ["wheels", "images", "kiosk"])
     def test_the_token_reaches_docker_login_on_standard_input(self, tmp_path, job):
         step = _release_step(job, "Log in to GHCR")
 
@@ -7958,6 +8314,50 @@ class TestReleaseWorkflow:
         result, calls = _run_release_step(tmp_path, job, "Log in to GHCR")
         assert result.returncode == 0, result.stderr
         assert calls == ["docker login ghcr.io --username someone --password-stdin"]
+
+    # The kiosk's recipes that a release publishes, with the platform and the runner of each (ADR-0527).
+    KIOSK = {"x86": ("linux/amd64", "ubuntu-latest"), "rk3588": ("linux/arm64", "ubuntu-24.04-arm"),
+             "bcm2711": ("linux/arm64", "ubuntu-24.04-arm")}
+
+    def test_the_kiosk_images_of_the_pc_the_w3_and_the_pi_are_built_each_on_a_runner_of_its_architecture(self):
+        job = _release_jobs()["kiosk"]
+        matrix = job["strategy"]["matrix"]["include"]
+
+        assert {entry["recipe"]: (entry["platform"], entry["runner"]) for entry in matrix} == self.KIOSK
+        assert job["runs-on"] == "${{ matrix.runner }}"
+        # Natively, with no QEMU and no BuildKit of its own; never the K1's Dockerfile, whose PowerVR libraries
+        # may not be published (ADR-0520).
+        assert [step.get("name") for step in job["steps"]][1:] == ["Log in to GHCR", "Build or reuse the kiosk image"]
+        assert _release_step("kiosk", "Build or reuse the kiosk image")["env"] == {
+            "RECIPE": "${{ matrix.recipe }}", "PLATFORM": "${{ matrix.platform }}"}
+        # A full build of the W3's took 12 minutes on the board (ADR-0520).
+        assert 30 <= job["timeout-minutes"] <= 180
+
+    @pytest.mark.parametrize("recipe", ["x86", "rk3588", "bcm2711"])
+    def test_a_kiosk_image_of_a_new_tv_is_built_and_pushed_under_the_name_of_its_tree(self, tmp_path, recipe):
+        # deploy/kiosk.sh pulls the image of its checkout's tree of tv/ (ADR-0527).
+        platform = self.KIOSK[recipe][0]
+        tree = subprocess.run(["bash", "deploy/kiosk.sh", "key"], cwd=REPO_ROOT, check=True, capture_output=True,
+                              text=True, env=_without_git_variables(os.environ)).stdout.strip()
+        image = f"ghcr.io/und3f1ned/unos-kiosk-{recipe}"
+
+        result, calls = _run_release_step(tmp_path, "kiosk", "Build or reuse the kiosk image", docker=RELEASE_DOCKER_STUB,
+                                          env={"RECIPE": recipe, "PLATFORM": platform})
+
+        assert result.returncode == 0, result.stderr
+        assert calls == [
+            f"docker buildx imagetools inspect --format {{{{.Manifest.Digest}}}} {image}:{tree}",
+            f"docker buildx build --platform {platform} --file tv/Dockerfile.{recipe} "
+            "--label org.opencontainers.image.source=https://github.com/Und3f1ned/unos --provenance=false "
+            f"--tag {image}:{tree} --push tv",
+        ]
+
+    def test_a_kiosk_image_whose_tv_is_on_ghcr_is_not_built_again(self, tmp_path):
+        result, calls = _run_release_step(tmp_path, "kiosk", "Build or reuse the kiosk image", docker=RELEASE_DOCKER_STUB,
+                                          env={"RECIPE": "x86", "PLATFORM": "linux/amd64", "CACHED_DIGEST": DIGEST_A})
+
+        assert result.returncode == 0, result.stderr
+        assert [call.split()[:4] for call in calls] == [["docker", "buildx", "imagetools", "inspect"]]
 
     def test_the_wheels_of_a_new_requirements_file_are_built_under_qemu_and_pushed(self, tmp_path):
         # Missing on GHCR: the job builds supervisor/Dockerfile.riscv64-wheels for linux/riscv64 and
@@ -8124,7 +8524,8 @@ class TestReleaseWorkflow:
         assert "UNOS_RELEASE" not in build["args"]
 
     def test_the_github_release_comes_after_the_images(self, tmp_path):
-        assert _release_jobs()["release"]["needs"] == "images"
+        # The kiosk's too: a host that updates to the release pulls them (ADR-0527).
+        assert _release_jobs()["release"]["needs"] == ["images", "kiosk"]
         assert _release_step("release", "Publish the release")["env"] == {"GH_TOKEN": "${{ github.token }}"}
 
         result, calls = _run_release_step(tmp_path, "release", "Publish the release")

@@ -18,7 +18,9 @@
 set -u
 IMAGE=${UNOS_KIOSK_IMAGE:-unos-kiosk:latest}
 NAME=unos-kiosk
-DATA=${UNOS_KIOSK_DATA:-/mnt/pools/data/apps/unos-kiosk/data}
+# The sign-in, the cookies and the volume: on the system disk of a host that installed UNOS, pool or none
+# (ADR-0527); the boards' and the PCs' own settings name another folder (unos-kiosk.service.d/local.conf).
+DATA=${UNOS_KIOSK_DATA:-/var/lib/unos/kiosk}
 MEDIA=${UNOS_KIOSK_MEDIA:-/mnt/pools}  # the videos: read-only in the player, without what it hides
 MEDIA=${MEDIA%/}
 BY=/dev/dri/by-path
@@ -115,12 +117,14 @@ start() {
     # A PC (Dockerfile.x86: Intel graphics): the GPU's display and render nodes, VA-API decoding on
     # the render node. The sound: UNOS_KIOSK_PC_SOUND (card,device, such as a USB adapter's Audio,0)
     # while that card is there, else the HDMI of Intel's HD Audio card (PCH: its first HDMI PCM,
-    # device 3, is the port the display is on). Power is the host's: logind suspends the PC
-    # (unos-kiosk-pc-power.conf), and the container leaves the key alone.
+    # device 3, is the port the display is on). On the kitchen PC (UNOS_KIOSK_POWER=host, its local.conf)
+    # Power is the host's: logind suspends the PC (unos-kiosk-pc-power.conf), and the container leaves the
+    # key alone; a PC with UNOS turns the screen off, as a board does (ADR-0527).
     for n in "$BY"/pci-*; do set -- "$@" --device "$(readlink -f "$n")"; done
     sound=${UNOS_KIOSK_PC_SOUND:-}
     grep -q "\[${sound%%,*} *\]" /proc/asound/cards 2>/dev/null || sound=PCH,3
-    set -- "$@" -e UNOS_KIOSK_POWER=host -e UNOS_KIOSK_SOUND="$sound"
+    set -- "$@" -e UNOS_KIOSK_SOUND="$sound"
+    [ "${UNOS_KIOSK_POWER:-}" != host ] || set -- "$@" -e UNOS_KIOSK_POWER=host
   elif compgen -G "$BY/platform-*v3d-render" >/dev/null; then
     # A Raspberry Pi 4 (Dockerfile.bcm2711): the display's (vc4) and the GPU's (v3d) nodes; the
     # H.264 decoder (bcm2835-codec, none of the codec's encoders and ISPs), and the HEVC decoder
@@ -160,7 +164,8 @@ start() {
   set -- "$@" ${HIDE[@]+"${HIDE[@]}"}
   docker rm -f "$NAME" >/dev/null 2>&1
   docker run -d --rm --name "$NAME" --log-opt max-size=5m --log-opt max-file=2 --ulimit core=0 --shm-size 256m \
-    "$@" --device /dev/snd --device /dev/input -v /run/udev:/run/udev:ro -v "$DATA:/data" -v "$MEDIA:/media:ro" \
+    "$@" --device /dev/snd --device /dev/input -v /run/udev:/run/udev:ro -v "$DATA:/data" \
+    --tmpfs /cache:size=256m -v "$MEDIA:/media:ro" \
     -e WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1 -e "UNOS_KIOSK_LAN=$(lan)" "$IMAGE" >/dev/null
 }
 
@@ -177,7 +182,9 @@ playing() { grep -qs '^state: RUNNING' /proc/asound/card*/pcm*p/sub*/status; }
 
 watch() {
   local st prev=- now next=0 seen="" gone woke last active t why
-  mkdir -p "$DATA"
+  # YouTube's sign-in: the data folder itself is the kiosk's alone, not the folders above it.
+  # shellcheck disable=SC2174
+  mkdir -p -m 0700 "$DATA"
   gone=$(date +%s) woke=$gone last=$gone active=$gone
   while :; do
     st=$(connected)

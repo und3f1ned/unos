@@ -89,8 +89,8 @@ and proposes the changes, and the owner reviews them.
     `supervisor/Dockerfile.riscv64-wheels` too, so the next release builds the riscv64 wheels
     again. Dependabot does not read the HDMI kiosk's recipes in `tv/`: move their pins by hand
     in the same pass, which is also how WebKit's fixes reach the kiosk. The next release then
-    builds each host's kiosk image in full (ADR-0520), so each is first built and looked at on
-    its display, from a clone of the branch (`tv/AGENTS.md`).
+    builds and publishes each kiosk image in full (ADR-0527), so each is first built and looked at
+    on its host's display, from a clone of the branch (`tv/AGENTS.md`).
 12. **The pinned check tools.** Dependabot leaves `.github/lint-requirements.txt` and
     `.github/audit-env-requirements.txt` alone (ADR-0423). Regenerate the first with `--upgrade`
     (docs/TESTING.md, "Updating the lint tools"), then move the second to the same pip and
@@ -156,7 +156,10 @@ The owner releases (ADR-0050, ADR-0455):
 2. **Only at the first release: make both packages public.** A NAS pulls them without
    credentials. On GitHub, the owner's (or organization's) **Packages**, `unos-supervisor` and
    then `unos-webui`, **Package settings**, **Change visibility**, **Public**. Until then
-   `install.sh` and `update.sh` fail to pull ("are its packages public?"). While the repository
+   `install.sh` and `update.sh` fail to pull ("are its packages public?"). The same at the first
+   release with the HDMI kiosk's images: `unos-kiosk-x86`, `unos-kiosk-rk3588` and
+   `unos-kiosk-bcm2711` (ADR-0527); until then a PC, an RK3588 board and a Raspberry Pi keep their
+   old kiosk, and a new install warns that it has none. While the repository
    is private, the release check of System > Updates and the one-line install answer 404 as
    well (ADR-0050).
 3. **The riscv64 wheels** stay in the package `unos-riscv64-wheels`, private as GHCR makes a new

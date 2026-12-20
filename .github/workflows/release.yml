@@ -7,8 +7,9 @@ name: Release
 # installs its Python packages from wheels that the job wheels builds once per content of
 # supervisor/requirements.txt and supervisor/Dockerfile.riscv64-wheels and keeps on GHCR, so that the compile of those without a riscv64 wheel has
 # a job, and its 6 hours, to itself (deploy.riscv64-release-images). Then it publishes the tag's GitHub
-# release, which the in-app updater's check reads: a release is listed only once its images are there. A
-# NAS pulls without credentials: the owner makes both image packages public at the first release
+# release, which the in-app updater's check reads: a release is listed only once its images are there, the
+# HDMI kiosk's included (the job kiosk, ADR-0527). A NAS pulls without credentials: the owner makes the image
+# packages public at the first release
 # (docs/maintenance.md). Every action is pinned to the commit of a release (ADR-0423), and the checkout
 # does not keep the token (persist-credentials: false).
 on:
@@ -110,7 +111,7 @@ jobs:
     needs: wheels
     runs-on: ubuntu-latest
     timeout-minutes: 180
-    # With the job wheels, the only jobs that may push packages.
+    # With the jobs wheels and kiosk, the only jobs that may push packages.
     permissions:
       contents: read
       packages: write
@@ -201,9 +202,65 @@ jobs:
           docker buildx build --platform linux/amd64,linux/arm64,linux/riscv64 "${labels[@]}" \
             --tag "$registry/unos-webui:$version" --push webui
 
+  # The HDMI kiosk's images of a PC (Intel graphics), the BPI-W3 (RK3588) and a Raspberry Pi 4 (tv/,
+  # ADR-0527), each built natively on a runner of its architecture, and named by the key of tv/ (`kiosk.sh
+  # key`: what tv/.dockerignore leaves to the build): deploy/kiosk.sh of a release pulls the one of its
+  # checkout's key, as unos-kiosk-<recipe>:<key>. A key already on GHCR is not built again, so a release that
+  # changes nothing an image sees builds nothing, and a host pulls nothing. The BPI-F3's image is never published: its PowerVR libraries may not be (ADR-0520), and the board
+  # builds it. The owner makes the three packages public at the first release (docs/maintenance.md).
+  kiosk:
+    name: Kiosk images
+    needs: wheels
+    strategy:
+      matrix:
+        include:
+          - recipe: x86
+            platform: linux/amd64
+            runner: ubuntu-latest
+          - recipe: rk3588
+            platform: linux/arm64
+            runner: ubuntu-24.04-arm
+          - recipe: bcm2711
+            platform: linux/arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 120
+    # With the jobs wheels and images, the only jobs that may push packages.
+    permissions:
+      contents: read
+      packages: write
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The job's token on standard input, never on a command line.
+      - name: Log in to GHCR
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: printf '%s' "$TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+
+      # The runner's own Docker and builder: no QEMU, and the recipes pin their base images by tag and digest
+      # (ADR-0305).
+      - name: Build or reuse the kiosk image
+        env:
+          RECIPE: ${{ matrix.recipe }}
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/unos-kiosk-$RECIPE"
+          key=$(deploy/kiosk.sh key)
+          if docker buildx imagetools inspect --format '{{.Manifest.Digest}}' "$image:$key" > /dev/null; then
+            echo "The kiosk image of this tv/ is on GHCR: $image:$key"
+          else
+            docker buildx build --platform "$PLATFORM" --file "tv/Dockerfile.$RECIPE" \
+              --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" --provenance=false \
+              --tag "$image:$key" --push tv
+          fi
+
   release:
     name: GitHub release
-    needs: images
+    needs: [images, kiosk]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

@@ -6374,6 +6374,29 @@
         "ADR-0520"
       ],
       "notes": "Decided by the owner on 2026-12-20 (ADR-0526), before the kiosk ships with UNOS. Checked on the owner's Celeron N3160 board on 2026-12-20 (PROGRESS.md Log): moved by ADR-0526's steps, built, YouTube played with i965 and the kiosk's audio sink, and a reboot showed the menu again."
+    },
+    {
+      "id": "deploy.kiosk-ship",
+      "category": "deploy",
+      "description": "The HDMI kiosk ships with UNOS: install.sh installs it on a host with UNOS and an HDMI output that it is made for, unless UNOS_KIOSK=0; a release publishes the kiosk images of a PC, the BPI-W3 and a Raspberry Pi 4 on GHCR, which kiosk.sh apply of a release pulls, and the BPI-F3 builds its own; the kiosk's data is in /var/lib/unos/kiosk, its caches in a tmpfs, and Power on a host with UNOS turns the screen off",
+      "steps": [
+        "supervisor/tests/test_deploy_scripts.py passes: kiosk.sh install gives a first kiosk to a host with UNOS, HDMI and the hardware of its recipe, none (exit status 3) to any other host, nothing to a host without UNOS, and no image to a board whose Docker is on its system disk; apply of a release pulls the published image of a PC, an RK3588 board and a Pi and builds the K1's; install.sh's install_kiosk never fails the installation; uninstall.sh removes /var/lib/unos/kiosk; release.yml's job kiosk builds each recipe on a runner of its architecture, only for a key of tv/ (kiosk.sh key: tv/ without what tv/.dockerignore keeps out of the build) that GHCR lacks, and a change of tv/ that no image sees names no new image",
+        "supervisor/tests/test_tv_kiosk.py passes: the data folder /var/lib/unos/kiosk with mode 0700, the caches in the container's tmpfs /cache, UNOS_KIOSK_POWER=host only where the unit's settings name it (the kitchen PC's local.conf), and Arm's licence in the RK3588's image",
+        "On the Celeron N3160 board with UNOS, kiosk.sh install of a clone of the branch builds and installs the kiosk, unos-kiosk runs with /var/lib/unos/kiosk and a tmpfs at /cache, the menu shows on its display, the remote's Power turns the screen off instead of powering the host off, and after a reboot the menu shows again (ADR-0018)",
+        "At the first release with the job kiosk: its three images are on GHCR, made public by the owner (docs/maintenance.md), and an update of a PC with the kiosk pulls its image instead of building it"
+      ],
+      "verified_by": [
+        "supervisor/tests/test_deploy_scripts.py",
+        "supervisor/tests/test_tv_kiosk.py",
+        "supervisor/tests/test_repo_tooling.py"
+      ],
+      "passes": false,
+      "adr": [
+        "ADR-0527",
+        "ADR-0520",
+        "ADR-0526"
+      ],
+      "notes": "Decided by the owner on 2026-12-20 (ADR-0527): install.sh installs it, a release publishes all images but the K1's, the data always on the system disk. The W3 and the F3 keep their data on the pool through their own local.conf, written when they move to ADR-0526's names; the kitchen PC's own local.conf gets UNOS_KIOSK_POWER=host then. Step 4 can be checked only at the first release that has the job."
     }
   ]
 }

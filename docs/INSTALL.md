@@ -11,9 +11,10 @@ This guide provides detailed instructions for installing UNOS on your system.
 5. [Post-Installation Setup](#post-installation-setup)
 6. [HTTPS and the Certificate Warning](#https-and-the-certificate-warning)
 7. [Network Discovery](#network-discovery)
-8. [Troubleshooting](#troubleshooting)
-9. [Upgrading](#upgrading)
-10. [Uninstalling](#uninstalling)
+8. [HDMI Kiosk](#hdmi-kiosk)
+9. [Troubleshooting](#troubleshooting)
+10. [Upgrading](#upgrading)
+11. [Uninstalling](#uninstalling)
 
 ---
 
@@ -411,7 +412,8 @@ This will:
 5. Configure services
 6. Pull the release's images from GHCR (on ARMv7: build the supervisor from
    the checkout) and start UNOS
-7. Print the HTTPS address of the web interface
+7. Install the [HDMI kiosk](#hdmi-kiosk) on a host it is made for
+8. Print the HTTPS address of the web interface
 
 Run again, it checks out the newest release again.
 
@@ -433,6 +435,7 @@ UNOS_INSTALL_DIR=/opt/mynas ./install.sh
 | `UNOS_INSTALL_DIR` | `/opt/unos` | Installation directory (the supervisor's setting of the same name names it to the in-app updater) |
 | `UNOS_REPO` | GitHub URL | Repository URL |
 | `UNOS_REGISTRY` | `ghcr.io/und3f1ned` | Where the release images are pulled from, `<registry>/unos-supervisor:<x.y.z>` |
+| `UNOS_KIOSK` | `1` | `0` installs no [HDMI kiosk](#hdmi-kiosk) |
 
 Settings of the running containers (such as `UNOS_HOSTNAME`) go into
 `/etc/unos/secrets.env`, see [Step 4](#step-4-prepare-the-secrets-file).
@@ -866,6 +869,41 @@ again; a certificate that no longer loads when UNOS starts leaves the local CA's
 
 ---
 
+## HDMI Kiosk
+
+A host with an HDMI output shows a menu of YouTube TV and of the videos on
+its pools on a display connected to it, instead of the console, for a remote
+with a USB dongle (a BLE air mouse) or a keyboard. `install.sh` installs it,
+after UNOS is up, on a host with an HDMI connector and one of:
+
+- a Banana Pi BPI-F3 (SpacemiT K1);
+- a board with a Rockchip RK3588 or RK3588S whose kernel has Mali's kbase
+  driver (`/dev/mali0`), such as the BPI-W3 with its vendor kernel;
+- a Raspberry Pi 4 with a 64-bit system;
+- a PC with Intel graphics.
+
+Any other host gets none, and says so. `UNOS_KIOSK=0` installs none.
+
+- **The image.** A PC, an RK3588 board and a Raspberry Pi pull the kiosk's
+  image of the release from GHCR (about 1.4 GB on a PC). A BPI-F3 builds its
+  own, which takes a few minutes. A board, a BPI-F3 or an RK3588 board, takes
+  its image only while Docker keeps its data on a pool: a fresh board gets no
+  kiosk, and once Docker is on a pool, `sudo /opt/unos/deploy/kiosk.sh install`
+  installs it. A kiosk that fails to
+  install leaves UNOS installed, and the warning names the same command.
+- **The remote's Power** turns the screen off and on. Plug the remote's USB
+  dongle in after the installation, or plug it in again if it was in: until
+  then its Power button is the host's power button and powers the host off.
+- **What it keeps.** YouTube's sign-in, the cookies and the volume are in
+  `/var/lib/unos/kiosk` on the system disk; its caches are in RAM.
+- **Updates.** `update.sh` brings the release's kiosk last (see
+  [Upgrading](#upgrading)), and `uninstall.sh` removes it with its data.
+
+A host that installed UNOS before the kiosk came with it gets it with
+`sudo /opt/unos/deploy/kiosk.sh install`. `tv/AGENTS.md` describes its pieces.
+
+---
+
 ## Network Discovery
 
 Windows lists the NAS in File Explorer's **Network** view (on a network that
@@ -1099,11 +1137,12 @@ The script:
    `unos.db-shm` there, which SQLite would apply to it), starts the previous
    images and checkout again and exits with an error. Otherwise it removes
    unused images; the previous ones stay tagged `:previous`.
-7. On a host that runs the HDMI kiosk (`unos-kiosk.service`, see `tv/AGENTS.md`),
+7. On a host that runs the [HDMI kiosk](#hdmi-kiosk) (`unos-kiosk.service`),
    starts `deploy/kiosk.sh apply` in a systemd unit of its own,
-   `unos-kiosk-update-<time>`: when the release changed the kiosk, it builds its image
-   on the host, up to about 12 minutes while the kiosk plays on, restarts it
-   once, and puts the old one back when the new one does not stay up. UNOS stays
+   `unos-kiosk-update-<time>`: when the release changed the kiosk, it pulls the
+   release's image (a BPI-F3 builds its own, up to about 12 minutes) while the
+   kiosk plays on, restarts it once, and puts the old one back when the new one
+   does not stay up. UNOS stays
    on the new release whatever becomes of the kiosk;
    `journalctl -u unos-kiosk-update-<time>` shows how it ended.
 

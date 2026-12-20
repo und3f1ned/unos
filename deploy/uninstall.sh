@@ -53,11 +53,14 @@ K1_POWER_CYCLE_HOOK="/usr/lib/systemd/system-shutdown/unos-k1-power-cycle.shutdo
 GASKET_DKMS="gasket/1.0-unos1"
 GASKET_SOURCE="/usr/src/gasket-1.0-unos1"
 # The HDMI kiosk's host pieces (tv/, ADR-0526): its service with its settings,
-# its host script and its power rule. Its container and images go with UNOS's
-# own, named unos-*; its data on a pool stays, as the apps' data does.
+# its host script and its power rule, and its data folder on the system disk,
+# with YouTube's sign-in (ADR-0527). Its container and images go with UNOS's
+# own, named unos-*; a data folder on a pool (a board's local.conf) stays, as
+# the apps' data does.
 KIOSK_UNIT="/etc/systemd/system/unos-kiosk.service"
 KIOSK_SCRIPT="/usr/local/sbin/unos-kiosk"
 KIOSK_RULE="/etc/udev/rules.d/72-unos-kiosk-power.rules"
+KIOSK_DATA="/var/lib/unos/kiosk"
 # UNOS's udev rule of the disks' idle timeouts, which the supervisor writes
 # (supervisor/src/storage/spindown.py, ADR-0378): remove_disk_idle_timeouts
 # undoes what UNOS set on the disks it names, then removes it.
@@ -166,7 +169,7 @@ remove_kiosk() {
     [ -e "$KIOSK_UNIT" ] || return 0
     log_info "Removing the HDMI kiosk..."
     systemctl disable --now unos-kiosk.service 2>/dev/null || true
-    rm -rf "$KIOSK_UNIT" "$KIOSK_UNIT.d" "$KIOSK_SCRIPT" "$KIOSK_RULE"
+    rm -rf "$KIOSK_UNIT" "$KIOSK_UNIT.d" "$KIOSK_SCRIPT" "$KIOSK_RULE" "$KIOSK_DATA"
     systemctl daemon-reload
     udevadm control --reload 2>/dev/null || true
     log_success "HDMI kiosk removed"
