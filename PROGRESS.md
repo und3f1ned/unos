@@ -9,6 +9,7 @@ significant step. Features and their state live in `feature-list.json`, decision
 - On 2026-12-20 (Log): the temperature API lists no ACPI zone that its firmware leaves at 0 °C and no
   threshold above 200 °C, `system.temperature-stub-values` with ADR-0529, found by the thermal test of the
   owner's Qotom Q20321G9 (Atom C3558R). The web UI's list of every sensor is open: `system.temperatures-page`.
+  The same test found the SoC cool with its heatsink and fan, and the NVMe drive 5 °C short of its warning.
 - On 2026-12-20 (Log): the HDMI kiosk ships with UNOS, `deploy.kiosk-ship` with ADR-0527: install.sh
   installs it, a release publishes its images but the K1's, its data is in `/var/lib/unos/kiosk`. The pull
   is checked at the first release that has the job `kiosk`.
@@ -948,6 +949,30 @@ Open owner actions:
   right. `make check` passed. The review in a fresh context found nothing blocking; its findings are fixed
   (the ledger entry lists them). The page that would show the DIMM and the drive's own sensors is
   `system.temperatures-page`, open: where it goes is the owner's choice.
+- The thermal test, for the owner, who has fitted the SoC with a plain heatsink on a thermal pad: the board
+  open on a table at 22.9 °C, a 120 mm fan blowing down on the heatsink; the NVMe drive sits on the board's
+  underside, out of that air. Each load ran under a watchdog that stopped it at 95 °C on a core, 79 °C on the
+  drive's Composite or 85 °C (90 °C for the write runs) on its Sensor 2; samples every 10 s. Peak °C:
+
+  | Load (W of the SoC by RAPL) | Package | Cores | NVMe Composite / Sensor 2 | DIMM |
+  | --- | --- | --- | --- | --- |
+  | Idle, 20 min (8.4 W) | 46 | 43 | 54 / 64 | 38 |
+  | stress-ng on 4 cores, 30 min (15.2 W) | 67 | 67 | 58 / 67 | 45 |
+  | NVMe sequential reads, 1.34 GB/s (8.5 W) | 47 | 44 | 77 / 86 (stopped at 6 min) | 40 |
+  | NVMe random 70 % writes, 342 + 147 MB/s, 5 min (8.8 W) | 47 | 45 | 76 / 85 | 39 |
+  | 4 cores, 280 MB/s reads and iperf3, 20 min (14.3 W) | 66 | 66 | 64 / 72 | 46 |
+  | Limit | TjMax 91 | 91 | warning 80.85, critical 81.85 / none | 85 (JEDEC) |
+
+- The SoC with the fan: 2400 MHz on every core throughout, the throttle log bits of IA32_THERM_STATUS and
+  IA32_PACKAGE_THERM_STATUS clear after all runs, steady within 2 °C after about 8 minutes, back to 46 °C
+  about 7 minutes after the load; 2.9 °C/W from die to room. The drive heats from 54 to 76 °C in 3 minutes
+  of full reads or writes and levels off 5 °C below its warning temperature in a 23 °C room, so in a case it
+  would reach it; its SMART counters of warning time and thermal management stayed 0, its speed steady.
+- Not measured: the board in its case (the owner plans an exhaust fan), and the board with the fan off,
+  which needs the owner at the board. The network ran through an SSH tunnel, as the workstation's
+  firewall answers only SSH: 0.97 Gbit/s in and 0.24 out at the combined load, short of the link's 2.5. No
+  SFP module was fitted. The SoC's X553 counts in the package temperature; the I225-Vs (rated 0 to 70 °C
+  ambient), the ASPEED chip, the VRMs and the power supply have no sensor.
 
 ### 2026-12-20: The dependency updates of 2026-12-19, but FastAPI (ADR-0528)
 
