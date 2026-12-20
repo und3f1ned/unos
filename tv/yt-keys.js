@@ -1,4 +1,4 @@
-// k1-tv: the remote's keys in YouTube TV (k1ext.c runs this in YouTube's main frame, before its
+// unos-kiosk: the remote's keys in YouTube TV (kioskext.c runs this in YouTube's main frame, before its
 // scripts). YouTube TV knows most of them itself: the arrows, OK (Enter), Back (Esc), DEL (which
 // it takes as Back). These it does not know, or not as needed:
 //   ▶❚❚   WebKit gives it as keyCode 250, which YouTube takes as play only: it becomes 179,
@@ -10,8 +10,8 @@
 //   DEL    in Search: the last letter out (the Backspace of YouTube's keyboard, which then has
 //          the focus).
 // YouTube's exit (Back on the home screen, then Exit) calls window.close(), which does nothing in
-// Cog: it goes to k1-tv's menu instead. ?k1=search in the URL opens Search at once (the mic in
-// k1-tv's own pages).
+// Cog: it goes to unos-kiosk's menu instead. ?kiosk=search in the URL opens Search at once (the mic in
+// unos-kiosk's own pages).
 // And what the device can play: YouTube's player asks MediaSource.isTypeSupported with impossible
 // values (width=99999, framerate=9999, cryptoblockformat=invalidformat...) to learn whether the
 // browser checks a type's parameters. WebKit ignores them and says yes, so YouTube trusts none and
@@ -21,8 +21,8 @@
 // streams look washed out on it. YouTube tells them by the codec's transfer characteristics
 // (vp09.PP.LL.DD.CC.cp.tc..., av01.P.LLT.DD.M.CCC.cp.tc...: 16 PQ, 18 HLG) or an eotf.
 (() => {
-  if (window.__k1Caps || !window.MediaSource) return;
-  Object.defineProperty(window, "__k1Caps", { value: true });
+  if (window.__kioskCaps || !window.MediaSource) return;
+  Object.defineProperty(window, "__kioskCaps", { value: true });
   const its = MediaSource.isTypeSupported.bind(MediaSource);
   const LIMITS = { width: () => screen.width, height: () => screen.height, framerate: () => 60, bitrate: () => 1e8 };
   const VALUES = { "decode-to-texture": ["true", "false"], cryptoblockformat: ["subsample"], experimental: ["allowed"],
@@ -48,12 +48,12 @@
   }
 })();
 (() => {
-  if (window.__k1Keys) return;
-  Object.defineProperty(window, "__k1Keys", { value: true });
+  if (window.__kioskKeys) return;
+  Object.defineProperty(window, "__kioskKeys", { value: true });
   const MENU = "http://127.0.0.1:8090/";
-  const SEARCH_URL = "https://www.youtube.com/tv?k1=search";
-  const log = (...a) => console.log("k1-keys: " + a.join(" "));
-  const osd = text => window.k1Osd && window.k1Osd({ text });
+  const SEARCH_URL = "https://www.youtube.com/tv?kiosk=search";
+  const log = (...a) => console.log("kiosk-keys: " + a.join(" "));
+  const osd = text => window.kioskOsd && window.kioskOsd({ text });
   const player = () => document.querySelector(".html5-video-player");
   const watching = () => location.hash.startsWith("#/watch");
   const searching = () => location.hash.startsWith("#/search");
@@ -123,8 +123,8 @@
     e.stopImmediatePropagation();
   }, true);
 
-  // ?k1=search: Search once the guide is there (within 30 s)
-  if (/[?&]k1=search\b/.test(location.search)) {
+  // ?kiosk=search: Search once the guide is there (within 30 s)
+  if (/[?&]kiosk=search\b/.test(location.search)) {
     let tries = 60;
     const wait = setInterval(() => {
       if (document.querySelector("ytlr-guide-entry-renderer")) {

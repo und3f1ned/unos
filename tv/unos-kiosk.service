@@ -7,10 +7,10 @@ StartLimitIntervalSec=300
 StartLimitBurst=5
 
 [Service]
-ExecStartPre=/usr/local/sbin/k1-tv console-off
-ExecStart=/usr/local/sbin/k1-tv watch
-ExecStop=/usr/local/sbin/k1-tv stop
-ExecStopPost=/usr/local/sbin/k1-tv console-on
+ExecStartPre=/usr/local/sbin/unos-kiosk console-off
+ExecStart=/usr/local/sbin/unos-kiosk watch
+ExecStop=/usr/local/sbin/unos-kiosk stop
+ExecStopPost=/usr/local/sbin/unos-kiosk console-on
 Restart=always
 RestartSec=10
 

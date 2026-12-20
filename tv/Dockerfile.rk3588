@@ -17,11 +17,11 @@ RUN apt-get update \
       pkgconf libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev libdrm-dev \
  && rm -rf /var/lib/apt/lists/*
 # MPP names the SoC from /proc/device-tree/compatible, a link into /sys/firmware, which Docker
-# masks: it reads /etc/k1-tv/soc-compatible instead (written below; this image is the RK3588's).
+# masks: it reads /etc/unos-kiosk/soc-compatible instead (written below; this image is the RK3588's).
 RUN git init -q /src/mpp && cd /src/mpp \
  && git fetch -q --depth 1 https://github.com/rockchip-linux/mpp "$MPP_COMMIT" && git checkout -q FETCH_HEAD \
- && sed -i 's|"/proc/device-tree/compatible"|"/etc/k1-tv/soc-compatible"|' osal/mpp_soc.c \
- && grep -q '/etc/k1-tv/soc-compatible' osal/mpp_soc.c \
+ && sed -i 's|"/proc/device-tree/compatible"|"/etc/unos-kiosk/soc-compatible"|' osal/mpp_soc.c \
+ && grep -q '/etc/unos-kiosk/soc-compatible' osal/mpp_soc.c \
  && cmake -S . -B build -DCMAKE_INSTALL_PREFIX=/opt/rk -DCMAKE_BUILD_TYPE=Release -DBUILD_TEST=OFF \
  && cmake --build build -j"$(nproc)" && cmake --install build
 # mppvideodec's class without "Hardware" makes WebKit report its decoding as not power-efficient
@@ -39,19 +39,19 @@ RUN mkdir -p /opt/mali/lib \
  && cd /opt/mali/lib \
  && for l in libEGL.so.1 libGLESv2.so.2 libGLESv1_CM.so.1 libgbm.so.1 libwayland-egl.so.1; do ln -s libmali.so.1 "$l"; done
 
-# The same as Dockerfile's: k1-tv's web process extension, audio sink and k1-blank.
+# The same as Dockerfile's: unos-kiosk's web process extension, audio sink and kiosk-blank.
 FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS native
 ARG DEBIAN_FRONTEND=noninteractive
 RUN apt-get update \
  && apt-get install -y --no-install-recommends gcc libc6-dev pkgconf libwpewebkit-2.0-dev libgstreamer1.0-dev libdrm-dev \
  && rm -rf /var/lib/apt/lists/*
-COPY k1ext.c k1audiosink.c k1-blank.c /src/
+COPY kioskext.c kioskaudiosink.c kiosk-blank.c /src/
 RUN pc=$(pkg-config --list-all | awk '/^wpe-web-process-extension-2/ {print $1; exit}') \
  && test -n "$pc" \
- && gcc -shared -fPIC -O2 -Wall -Werror -o /src/libk1ext.so /src/k1ext.c $(pkg-config --cflags --libs "$pc") \
- && gcc -shared -fPIC -O2 -Wall -Werror -o /src/libgstk1audiosink.so /src/k1audiosink.c \
+ && gcc -shared -fPIC -O2 -Wall -Werror -o /src/libkioskext.so /src/kioskext.c $(pkg-config --cflags --libs "$pc") \
+ && gcc -shared -fPIC -O2 -Wall -Werror -o /src/libgstkioskaudiosink.so /src/kioskaudiosink.c \
       $(pkg-config --cflags --libs gstreamer-1.0 gio-2.0) \
- && gcc -O2 -Wall -Werror -o /src/k1-blank /src/k1-blank.c $(pkg-config --cflags --libs libdrm)
+ && gcc -O2 -Wall -Werror -o /src/kiosk-blank /src/kiosk-blank.c $(pkg-config --cflags --libs libdrm)
 
 # Cog's DRM platform (Debian's cog 0.18.4, rebuilt with two patches). cog-drm-rk3588.patch: its cursor reads
 # the modes of every connector, and the W3's DP, second HDMI and writeback connectors have none
@@ -87,21 +87,21 @@ COPY --from=rockchip /opt/rk/lib /opt/rk/lib
 COPY --from=rockchip /opt/mali /opt/mali
 COPY --from=cog /src/cog/build/platform/drm/libcogplatform-drm.so /usr/lib/aarch64-linux-gnu/cog/modules/
 RUN rm -rf /opt/rk/lib/pkgconfig \
- && mkdir -p /etc/k1-tv && printf 'rockchip,rk3588-armsom-w3 rockchip,rk3588' > /etc/k1-tv/soc-compatible
+ && mkdir -p /etc/unos-kiosk && printf 'rockchip,rk3588-armsom-w3 rockchip,rk3588' > /etc/unos-kiosk/soc-compatible
 
 # Mali's EGL, GLES and GBM first; mppvideodec at the top rank, the software decoders below it.
 # Cog's GLES renderer: its modeset one cannot flip Mali's buffers (EINVAL). The display's own mode,
 # 4K included (COG_PLATFORM_DRM_MODE_MAX=1920x1080@60 caps it).
 ENV LD_LIBRARY_PATH=/opt/mali/lib:/opt/rk/lib \
-    GST_PLUGIN_PATH=/opt/rk/lib/gstreamer-1.0:/usr/local/lib/k1-tv/gst \
+    GST_PLUGIN_PATH=/opt/rk/lib/gstreamer-1.0:/usr/local/lib/unos-kiosk/gst \
     GST_PLUGIN_FEATURE_RANK=mppvideodec:MAX,avdec_h264:MARGINAL,avdec_h265:MARGINAL,avdec_vp9:MARGINAL,vp9dec:MARGINAL,avdec_av1:MARGINAL,dav1ddec:MARGINAL,av1dec:MARGINAL \
     COG_PLATFORM_NAME=drm \
     COG_PLATFORM_PARAMS=renderer=gles
 COPY asound.conf /etc/asound.conf
-COPY k1-check.sh k1-tv.sh remote-keys.py k1-keys.py k1-media.py /usr/local/bin/
-COPY www /usr/local/share/k1-tv/www
-COPY k1-page.js yt-noads.js yt-keys.js yt-seek.js /usr/local/share/k1-tv/
-COPY --from=native /src/libk1ext.so /usr/local/lib/k1-tv/ext/
-COPY --from=native /src/libgstk1audiosink.so /usr/local/lib/k1-tv/gst/
-COPY --from=native /src/k1-blank /usr/local/bin/
-CMD ["sh", "/usr/local/bin/k1-tv.sh"]
+COPY kiosk-check.sh unos-kiosk.sh remote-keys.py kiosk-keys.py kiosk-media.py /usr/local/bin/
+COPY www /usr/local/share/unos-kiosk/www
+COPY kiosk-page.js yt-noads.js yt-keys.js yt-seek.js /usr/local/share/unos-kiosk/
+COPY --from=native /src/libkioskext.so /usr/local/lib/unos-kiosk/ext/
+COPY --from=native /src/libgstkioskaudiosink.so /usr/local/lib/unos-kiosk/gst/
+COPY --from=native /src/kiosk-blank /usr/local/bin/
+CMD ["sh", "/usr/local/bin/unos-kiosk.sh"]

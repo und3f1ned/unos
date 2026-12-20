@@ -1,16 +1,16 @@
-// k1-tv: YouTube TV without ads, with SponsorBlock. k1ext.c runs this in YouTube's
+// unos-kiosk: YouTube TV without ads, with SponsorBlock. kioskext.c runs this in YouTube's
 // pages before their scripts. The TV app reads its JSON answers with JSON.parse (and fetch's
 // json()): the player's answer lists the ads to play (adPlacements, adSlots,
 // playerAds), and the home screen carries ad tiles (a masthead, adSlotRenderer).
 // They are taken out before the app sees them. adBreakHeartbeatParams stays: the
 // player needs it to stream (uBlock Origin keeps it too). Ads that still play are
 // skipped in the player, below. DEBUG logs the app's requests, the ads in the
-// player's answers and the player's state (docker logs k1-tv).
+// player's answers and the player's state (docker logs unos-kiosk).
 (() => {
-  if (window.__k1NoAds) return;
-  Object.defineProperty(window, "__k1NoAds", { value: true });
+  if (window.__kioskNoAds) return;
+  Object.defineProperty(window, "__kioskNoAds", { value: true });
   const DEBUG = false;
-  const log = (...a) => console.log("k1-noads: " + a.join(" "));
+  const log = (...a) => console.log("kiosk-noads: " + a.join(" "));
   const parse = JSON.parse;
 
   const AD_KEYS = ["adPlacements", "adSlots", "playerAds"];
@@ -185,11 +185,11 @@
     const paths = new Set();
     const note = (how, u, body) => { const p = how + " " + String(u).replace(/[?#].*/, "").replace(/^https:\/\/www\.youtube\.com/, "") + " " + (body == null ? "-" : typeof body === "string" ? "str" : Object.prototype.toString.call(body)); if (!paths.has(p)) { paths.add(p); log("path", p); } };
     const open = XMLHttpRequest.prototype.open;
-    XMLHttpRequest.prototype.open = function (m, u) { this.__k1url = u; return open.apply(this, arguments); };
+    XMLHttpRequest.prototype.open = function (m, u) { this.__kioskurl = u; return open.apply(this, arguments); };
     const send = XMLHttpRequest.prototype.send;
     XMLHttpRequest.prototype.send = function (body) {
-      note("xhr", this.__k1url, body);
-      if (PLAYER.test(String(this.__k1url)) && typeof body === "string") describeReq("xhr", this.__k1url, body);
+      note("xhr", this.__kioskurl, body);
+      if (PLAYER.test(String(this.__kioskurl)) && typeof body === "string") describeReq("xhr", this.__kioskurl, body);
       return send.apply(this, arguments);
     };
     const fetch0 = window.fetch;

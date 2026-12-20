@@ -9,7 +9,7 @@
 #                          then apply it
 #
 # deploy/update.sh runs `apply` last, in a systemd unit of its own
-# (unos-kiosk-<time>). The image is built beside the running one, which plays
+# (unos-kiosk-update-<time>). The image is built beside the running one, which plays
 # on. When neither the image nor a host piece changed, nothing is written or
 # restarted. Otherwise the kiosk restarts once, and when it does not stay up,
 # the old image and host pieces come back. No test of this script sees the
@@ -29,9 +29,9 @@ UNOS_INSTALL_DIR="${UNOS_INSTALL_DIR:-/opt/unos}"
 HOST=""
 # In RAM, where only root can create files: the working folder and the lock.
 RUN_DIR=/run
-IMAGE=k1/cog
-SERVICE=k1-tv.service
-CONTAINER=k1-tv
+IMAGE=unos-kiosk
+SERVICE=unos-kiosk.service
+CONTAINER=unos-kiosk
 # Seconds a build may take: a full one takes up to 12 minutes (ADR-0520).
 BUILD_TIMEOUT=7200
 # The new kiosk stays when it runs without a break for STEADY seconds within
@@ -40,7 +40,7 @@ STEADY=60
 STEADY_LIMIT=180
 
 # Set while it runs: the working folder, with tv/ of the commit, the recipe and
-# the tree of that tv/; the images to go back to and of k1/cog:previous, and the
+# the tree of that tv/; the images to go back to and of unos-kiosk:previous, and the
 # new one; the host pieces that differ; the service's state before.
 WORK=""
 RECIPE=""
@@ -71,7 +71,7 @@ newest_release() {
     grep -E "$RELEASE_TAG" | sort -V | tail -n 1
 }
 
-# The image recipe of this host, by the devices that tv/k1-tv-host.sh tells
+# The image recipe of this host, by the devices that tv/unos-kiosk-host.sh tells
 # the hosts apart by.
 recipe() {
     if [ -e "$HOST/dev/mpp_service" ]; then
@@ -97,9 +97,9 @@ own_files() {
 # The host pieces: the file in tv/, its mode and where it is installed. A PC's
 # Power is the host's, so it gets no rule for the remote's (ADR-0513).
 pieces() {
-    echo "k1-tv-host.sh 0755 /usr/local/sbin/k1-tv"
-    echo "k1-tv.service 0644 /etc/systemd/system/k1-tv.service"
-    [ "$RECIPE" = Dockerfile.x86 ] || echo "k1-tv-power.rules 0644 /etc/udev/rules.d/72-k1-tv-power.rules"
+    echo "unos-kiosk-host.sh 0755 /usr/local/sbin/unos-kiosk"
+    echo "unos-kiosk.service 0644 /etc/systemd/system/unos-kiosk.service"
+    [ "$RECIPE" = Dockerfile.x86 ] || echo "unos-kiosk-power.rules 0644 /etc/udev/rules.d/72-unos-kiosk-power.rules"
 }
 
 # The ID of the image $1; nothing when there is none.
@@ -121,7 +121,7 @@ builds_on_system_disk() {
 }
 disk_of() { df -P "$1" | awk 'NR == 2 { print $1 }'; }
 
-# Build the image as k1/cog:<tree of tv/>, beside k1/cog:latest.
+# Build the image as unos-kiosk:<tree of tv/>, beside unos-kiosk:latest.
 build() {
     # A board's system disk is a chip that wears with every write (ADR-0214).
     # Its Docker is on the pool, but for one that runs from its SD standby
@@ -254,7 +254,7 @@ name_own_files() {
 }
 
 # The images of earlier runs: their names, which are trees of tv/, but for that
-# of k1/cog:previous, for the way back; and the image that k1/cog:previous
+# of unos-kiosk:previous, for the way back; and the image that unos-kiosk:previous
 # named before, once nothing names it. No `docker image prune`: it would take
 # the images without a name of everything else.
 drop_old_images() {
@@ -288,7 +288,7 @@ apply() {
     git -C "$CHECKOUT" -c tar.umask=0022 archive HEAD tv | tar -x -C "$WORK"
     RECIPE=$(recipe)
 
-    # k1/cog:unchecked is the image to go back to while the new kiosk has not
+    # unos-kiosk:unchecked is the image to go back to while the new kiosk has not
     # been seen to stay up. One that is here already: the power or Docker went
     # before the run before had its verdict.
     OLD_IMAGE=$(image_id "$IMAGE:unchecked")

@@ -1,41 +1,41 @@
 #!/bin/bash
-# k1-tv: the k1/cog image (a menu of YouTube TV and the pools' videos) on the HDMI display while
+# unos-kiosk: the unos-kiosk image (a menu of YouTube TV and the pools' videos) on the HDMI display while
 # one is connected: the BPI-F3's (Dockerfile), the BPI-W3's (Dockerfile.rk3588, either port), a PC's
 # with Intel graphics (Dockerfile.x86) or a Raspberry Pi 4's (Dockerfile.bcm2711, either port).
-#   k1-tv console-off   unbind the framebuffer console, so that the display shows only the player, and
+#   unos-kiosk console-off   unbind the framebuffer console, so that the display shows only the player, and
 #                       bring a console with its keyboard off to the front (tty63)
-#   k1-tv console-on    bind it again, and bring back tty1
-#   k1-tv watch         every 2 s: HDMI connected starts the container, disconnected stops it (another
+#   unos-kiosk console-on    bind it again, and bring back tty1
+#   unos-kiosk watch         every 2 s: HDMI connected starts the container, disconnected stops it (another
 #                       port connected instead starts it again; on a Raspberry Pi, the port it started
 #                       on stays connected until a boot);
 #                       a container that exits while connected, or input devices that change
-#                       (a remote's dongle plugged in), start it again; on a PC, no display (K1_TV_SLEEP_AFTER)
-#                       or nothing played and no key (K1_TV_IDLE_SLEEP) for that long suspends the host
-#   k1-tv stop          stop the container
-# Installed as /usr/local/sbin/k1-tv, run by k1-tv.service. With it, k1-tv-power.rules as
-# /etc/udev/rules.d/72-k1-tv-power.rules: a remote's Power turns the screen off (k1-keys.py), not
+#                       (a remote's dongle plugged in), start it again; on a PC, no display (UNOS_KIOSK_SLEEP_AFTER)
+#                       or nothing played and no key (UNOS_KIOSK_IDLE_SLEEP) for that long suspends the host
+#   unos-kiosk stop          stop the container
+# Installed as /usr/local/sbin/unos-kiosk, run by unos-kiosk.service. With it, unos-kiosk-power.rules as
+# /etc/udev/rules.d/72-unos-kiosk-power.rules: a remote's Power turns the screen off (kiosk-keys.py), not
 # the NAS.
 set -u
-IMAGE=${K1_TV_IMAGE:-k1/cog:latest}
-NAME=k1-tv
-DATA=${K1_TV_DATA:-/mnt/pools/data/apps/k1-cog/data}
-MEDIA=${K1_TV_MEDIA:-/mnt/pools}  # the videos: read-only in the player, without what it hides
+IMAGE=${UNOS_KIOSK_IMAGE:-unos-kiosk:latest}
+NAME=unos-kiosk
+DATA=${UNOS_KIOSK_DATA:-/mnt/pools/data/apps/unos-kiosk/data}
+MEDIA=${UNOS_KIOSK_MEDIA:-/mnt/pools}  # the videos: read-only in the player, without what it hides
 MEDIA=${MEDIA%/}
 BY=/dev/dri/by-path
 V4L=/sys/class/video4linux  # the video devices: a Raspberry Pi's decoders
 VC4_HOTPLUG=/sys/module/vc4/parameters/force_hotplug  # a Raspberry Pi's HDMI ports kept connected, a bit each
-# A PC's (k1-tv.service.d), with nobody logged in (an SSH session): no display connected for
+# A PC's (unos-kiosk.service.d), with nobody logged in (an SSH session): no display connected for
 # SLEEP_AFTER seconds (unplugged, the TV's mains off), or nothing played (no sound card's PCM
-# running) and no key or move of a remote (k1-keys.py: $DATA/input) for IDLE_SLEEP seconds, and the
+# running) and no key or move of a remote (kiosk-keys.py: $DATA/input) for IDLE_SLEEP seconds, and the
 # host suspends; a key of the remote wakes it. A TV in standby is no sign: the kitchen's SHARP keeps
 # HDMI's hot plug, EDID and HDCP as when on, and drops the hot plug for a few seconds only now and
 # then, and a remote's Power for the TV is IR, which the PC does not get. After the start and after
 # a wake, the display gets at least WAKE_GRACE.
-SLEEP_AFTER=${K1_TV_SLEEP_AFTER:-}
-IDLE_SLEEP=${K1_TV_IDLE_SLEEP:-}
+SLEEP_AFTER=${UNOS_KIOSK_SLEEP_AFTER:-}
+IDLE_SLEEP=${UNOS_KIOSK_IDLE_SLEEP:-}
 WAKE_GRACE=60
 
-log() { echo "k1-tv: $*"; }
+log() { echo "unos-kiosk: $*"; }
 
 console() { # console 0|1
   local fb
@@ -66,14 +66,14 @@ inputs() { echo /dev/input/event*; }
 connected() { grep -l '^connected' /sys/class/drm/card*-HDMI-A-*/status 2>/dev/null | head -1; }
 
 # The host's IPv4 address and prefix on the interface of its default route (192.0.2.5/24), or
-# nothing: k1-media.py searches that LAN for the SMB shares that open as guest (ADR-0512).
+# nothing: kiosk-media.py searches that LAN for the SMB shares that open as guest (ADR-0512).
 lan() {
   local dev
   dev=$(ip -4 route show default 2>/dev/null | awk '{for (i = 1; i < NF; i++) if ($i == "dev") { print $(i + 1); exit }}')
   [ -z "$dev" ] || ip -4 -o addr show dev "$dev" scope global 2>/dev/null | awk '{print $4; exit}'
 }
 
-# HIDE: the --tmpfs arguments that cover what the player does not show (k1-media.py), each folder
+# HIDE: the --tmpfs arguments that cover what the player does not show (kiosk-media.py), each folder
 # under an empty read-only tmpfs, so that the pages, which run without WebKit's sandbox, read none of
 # its files (ADR-0511): every folder named .*, apps, lost+found, restore_* or restored-* down to
 # HIDE_DEPTH levels below MEDIA. Docker's data root (ADR-0486), the apps' folders, the snapshots, the
@@ -110,17 +110,17 @@ start() {
     port=$(connected); port=${port%/status}; port=${port##*HDMI-A-}
     set -- --device "$(readlink -f $BY/platform-display-subsystem-card)" \
       --device "$(readlink -f $BY/platform-display-subsystem-render)" --device /dev/mali0 \
-      --device /dev/mpp_service --device /dev/rga --device /dev/dma_heap -e K1_TV_SOUND=rockchiphdmi$((${port:-1} - 1))
+      --device /dev/mpp_service --device /dev/rga --device /dev/dma_heap -e UNOS_KIOSK_SOUND=rockchiphdmi$((${port:-1} - 1))
   elif compgen -G "$BY/pci-*-card" >/dev/null; then
     # A PC (Dockerfile.x86: Intel graphics): the GPU's display and render nodes, VA-API decoding on
-    # the render node. The sound: K1_TV_PC_SOUND (card,device, such as a USB adapter's Audio,0)
+    # the render node. The sound: UNOS_KIOSK_PC_SOUND (card,device, such as a USB adapter's Audio,0)
     # while that card is there, else the HDMI of Intel's HD Audio card (PCH: its first HDMI PCM,
     # device 3, is the port the display is on). Power is the host's: logind suspends the PC
-    # (k1-tv-pc-power.conf), and the container leaves the key alone.
+    # (unos-kiosk-pc-power.conf), and the container leaves the key alone.
     for n in "$BY"/pci-*; do set -- "$@" --device "$(readlink -f "$n")"; done
-    sound=${K1_TV_PC_SOUND:-}
+    sound=${UNOS_KIOSK_PC_SOUND:-}
     grep -q "\[${sound%%,*} *\]" /proc/asound/cards 2>/dev/null || sound=PCH,3
-    set -- "$@" -e K1_TV_POWER=host -e K1_TV_SOUND="$sound"
+    set -- "$@" -e UNOS_KIOSK_POWER=host -e UNOS_KIOSK_SOUND="$sound"
   elif compgen -G "$BY/platform-*v3d-render" >/dev/null; then
     # A Raspberry Pi 4 (Dockerfile.bcm2711): the display's (vc4) and the GPU's (v3d) nodes; the
     # H.264 decoder (bcm2835-codec, none of the codec's encoders and ISPs), and the HEVC decoder
@@ -136,7 +136,7 @@ start() {
       esac
     done
     conn=$(connected); port=${conn%/status}; port=${port##*HDMI-A-}
-    set -- "$@" -e K1_TV_SOUND=vc4hdmi$((${port:-1} - 1))
+    set -- "$@" -e UNOS_KIOSK_SOUND=vc4hdmi$((${port:-1} - 1))
     # vc4 keeps that port connected until a boot and ignores its hot plug (ADR-0523). A TV that
     # drops the hot plug for a moment, as it comes on, has vc4 forget the port's EDID with it, and
     # a modeset then (the screen turned on) puts the port in DVI mode, which carries no sound, until
@@ -161,10 +161,10 @@ start() {
   docker rm -f "$NAME" >/dev/null 2>&1
   docker run -d --rm --name "$NAME" --log-opt max-size=5m --log-opt max-file=2 --ulimit core=0 --shm-size 256m \
     "$@" --device /dev/snd --device /dev/input -v /run/udev:/run/udev:ro -v "$DATA:/data" -v "$MEDIA:/media:ro" \
-    -e WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1 -e "K1_TV_LAN=$(lan)" "$IMAGE" >/dev/null
+    -e WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1 -e "UNOS_KIOSK_LAN=$(lan)" "$IMAGE" >/dev/null
 }
 
-# A reboot scheduled within 10 minutes (unattended-upgrades' at 04:00, which k1-tv-reboot-wake wakes
+# A reboot scheduled within 10 minutes (unattended-upgrades' at 04:00, which unos-kiosk-reboot-wake wakes
 # the PC for): no suspend before it
 reboot_soon() {
   local usec
@@ -231,5 +231,5 @@ case ${1:-} in
   console-on) console 1 ;;
   watch) watch ;;
   stop) docker stop -t 5 "$NAME" >/dev/null 2>&1; true ;;
-  *) echo "usage: k1-tv console-off|console-on|watch|stop" >&2; exit 2 ;;
+  *) echo "usage: unos-kiosk console-off|console-on|watch|stop" >&2; exit 2 ;;
 esac

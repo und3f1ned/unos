@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The k1-tv player's local web server, on 127.0.0.1 only:
+"""The unos-kiosk player's local web server, on 127.0.0.1 only:
     /                 the menu (www/menu.html); other paths under / are files of www/
     /api/list?path=P  JSON of folder P: its folders and video files
     /media/P          a video file, with Range requests, so that WebKit can seek
@@ -12,7 +12,7 @@ depth, are neither listed nor served, on the network in any case, nor is anythin
 outside the root, nor a file that is no video, nor a request whose Host is not this server's own:
 a page of another site that a name of its own leads here reads nothing (ADR-0511).
 
-    k1-media.py [--root /media] [--www /usr/local/share/k1-tv/www] [--port 8090] [--lan ADDRESS/PREFIX]
+    kiosk-media.py [--root /media] [--www /usr/local/share/unos-kiosk/www] [--port 8090] [--lan ADDRESS/PREFIX]
 """
 import argparse
 import contextlib
@@ -37,7 +37,7 @@ VIDEO = {".mp4": "video/mp4", ".m4v": "video/mp4", ".mkv": "video/x-matroska", "
          ".mov": "video/quicktime", ".avi": "video/x-msvideo", ".ts": "video/mp2t", ".m2ts": "video/mp2t",
          ".mpg": "video/mpeg", ".mpeg": "video/mpeg", ".wmv": "video/x-ms-wmv", ".flv": "video/x-flv",
          ".3gp": "video/3gpp"}
-HIDDEN = {"apps", "lost+found"}  # with the dot names and the restored copies: what k1-tv-host.sh covers
+HIDDEN = {"apps", "lost+found"}  # with the dot names and the restored copies: what unos-kiosk-host.sh covers
 HIDDEN_PREFIXES = (".", "restore_", "restored-")
 CHUNK = 1 << 20
 NET = "//"  # the network's shares in a path P
@@ -592,7 +592,7 @@ class Handler(BaseHTTPRequestHandler):
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--root", default="/media")
-    p.add_argument("--www", default="/usr/local/share/k1-tv/www")
+    p.add_argument("--www", default="/usr/local/share/unos-kiosk/www")
     p.add_argument("--port", type=int, default=8090)
     p.add_argument("--lan", default="", help="the host's address and prefix on the LAN, whose SMB shares are listed")
     a = p.parse_args()
@@ -601,7 +601,7 @@ def main():
         try:
             Handler.net = Network(a.lan, Smb())
         except (ImportError, OSError, RuntimeError) as e:  # the pools' videos and the menu go on without
-            print(f"k1-media: no network shares: {e}", file=sys.stderr, flush=True)
+            print(f"kiosk-media: no network shares: {e}", file=sys.stderr, flush=True)
     ThreadingHTTPServer(("127.0.0.1", a.port), Handler).serve_forever()
 
 

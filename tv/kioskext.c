@@ -1,18 +1,18 @@
-/* k1-tv: a WPE web process extension (cog --web-extensions-dir) that runs k1-tv's scripts in the
+/* unos-kiosk: a WPE web process extension (cog --web-extensions-dir) that runs unos-kiosk's scripts in the
  * pages, in their own script world and before their own scripts:
- *  - k1-page.js in every page's main frame: window.k1Osd(json) shows a message on the screen.
- *    The messages of k1-keys.py (the sound's level) come through /tmp/k1-tv/osd: when the file
- *    changes, it goes to k1Osd in every page of this process;
+ *  - kiosk-page.js in every page's main frame: window.kioskOsd(json) shows a message on the screen.
+ *    The messages of kiosk-keys.py (the sound's level) come through /tmp/unos-kiosk/osd: when the file
+ *    changes, it goes to kioskOsd in every page of this process;
  *  - yt-noads.js (no ads, SponsorBlock) in every frame of YouTube's pages, so that its JSON.parse
  *    is the one the page gets, and yt-keys.js (the remote's keys) in their main frame;
- *  - yt-seek.js, a seek to a keyframe, in YouTube's main frame when K1_TV_KEYFRAME_SEEK is 1, as
+ *  - yt-seek.js, a seek to a keyframe, in YouTube's main frame when UNOS_KIOSK_KEYFRAME_SEEK is 1, as
  *    on a Raspberry Pi (Dockerfile.bcm2711, ADR-0522). */
 #include <wpe/webkit-web-process-extension.h>
 
 #ifndef SCRIPT_DIR
-#define SCRIPT_DIR "/usr/local/share/k1-tv/"
+#define SCRIPT_DIR "/usr/local/share/unos-kiosk/"
 #endif
-#define OSD_DIR "/tmp/k1-tv"
+#define OSD_DIR "/tmp/unos-kiosk"
 #define OSD_NAME "osd"
 
 static char *page_js, *noads_js, *keys_js, *seek_js;
@@ -26,7 +26,7 @@ load (const char *name)
     char *path = g_build_filename (SCRIPT_DIR, name, NULL), *text = NULL;
 
     if (!g_file_get_contents (path, &text, NULL, &error)) {
-        g_printerr ("k1ext: %s\n", error->message);
+        g_printerr ("kioskext: %s\n", error->message);
         g_error_free (error);
     }
     g_free (path);
@@ -60,10 +60,10 @@ run (JSCContext *ctx, const char *script, const char *name, const char *uri)
     result = jsc_context_evaluate_with_source_uri (ctx, script, -1, name, 1);
     exception = jsc_context_get_exception (ctx);
     if (exception) {
-        g_printerr ("k1ext: %s\n", jsc_exception_report (exception));
+        g_printerr ("kioskext: %s\n", jsc_exception_report (exception));
         jsc_context_clear_exception (ctx);
     } else {
-        g_printerr ("k1ext: %s in %s\n", name, uri);
+        g_printerr ("kioskext: %s in %s\n", name, uri);
     }
     g_clear_object (&result);
 }
@@ -79,12 +79,12 @@ window_object_cleared (WebKitScriptWorld *world, WebKitWebPage *page, WebKitFram
         return;
     ctx = webkit_frame_get_js_context_for_script_world (frame, world);
     if (main)
-        run (ctx, page_js, "k1-tv:k1-page.js", uri);
+        run (ctx, page_js, "unos-kiosk:kiosk-page.js", uri);
     if (youtube)
-        run (ctx, noads_js, "k1-tv:yt-noads.js", uri);
+        run (ctx, noads_js, "unos-kiosk:yt-noads.js", uri);
     if (youtube && main) {
-        run (ctx, keys_js, "k1-tv:yt-keys.js", uri);
-        run (ctx, seek_js, "k1-tv:yt-seek.js", uri);
+        run (ctx, keys_js, "unos-kiosk:yt-keys.js", uri);
+        run (ctx, seek_js, "unos-kiosk:yt-seek.js", uri);
     }
     g_object_unref (ctx);
 }
@@ -97,7 +97,7 @@ show (WebKitWebPage *page, const char *message)
     WebKitFrame *frame = webkit_web_page_get_main_frame (page);
     G_GNUC_END_IGNORE_DEPRECATIONS
     JSCContext *ctx = webkit_frame_get_js_context_for_script_world (frame, webkit_script_world_get_default ());
-    JSCValue *fn = jsc_context_get_value (ctx, "k1Osd");
+    JSCValue *fn = jsc_context_get_value (ctx, "kioskOsd");
 
     if (jsc_value_is_function (fn)) {
         JSCValue *result = jsc_value_function_call (fn, G_TYPE_STRING, message, G_TYPE_NONE);
@@ -118,7 +118,7 @@ is_osd_file (GFile *file)
     return yes;
 }
 
-/* k1-keys.py writes the file anew and renames it into place. */
+/* kiosk-keys.py writes the file anew and renames it into place. */
 static void
 osd_changed (GFileMonitor *monitor, GFile *file, GFile *other, GFileMonitorEvent event, gpointer data)
 {
@@ -152,10 +152,10 @@ webkit_web_process_extension_initialize (WebKitWebProcessExtension *extension)
 {
     GFile *dir = g_file_new_for_path (OSD_DIR);
 
-    page_js = load ("k1-page.js");
+    page_js = load ("kiosk-page.js");
     noads_js = load ("yt-noads.js");
     keys_js = load ("yt-keys.js");
-    if (g_strcmp0 (g_getenv ("K1_TV_KEYFRAME_SEEK"), "1") == 0)
+    if (g_strcmp0 (g_getenv ("UNOS_KIOSK_KEYFRAME_SEEK"), "1") == 0)
         seek_js = load ("yt-seek.js");
     pages = g_ptr_array_new ();
     g_signal_connect (extension, "page-created", G_CALLBACK (page_created), NULL);
@@ -165,6 +165,6 @@ webkit_web_process_extension_initialize (WebKitWebProcessExtension *extension)
     if (osd_monitor)
         g_signal_connect (osd_monitor, "changed", G_CALLBACK (osd_changed), NULL);
     else
-        g_printerr ("k1ext: cannot follow " OSD_DIR "/" OSD_NAME "\n");
+        g_printerr ("kioskext: cannot follow " OSD_DIR "/" OSD_NAME "\n");
     g_object_unref (dir);
 }

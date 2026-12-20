@@ -1,0 +1,9 @@
+# unos-kiosk: the Power and Sleep keys of remotes and keyboards (the TV's remote, a keyboard plugged in,
+# a Raspberry Pi 400's own keyboard, an HDMI port's CEC, an IR receiver) must not power off or
+# suspend the host. logind acts only on input devices tagged power-switch: USB ones and rc-core
+# ones (CEC, IR) lose the tag, and the board's own power button keeps it. unos-kiosk handles the
+# remote's Power key itself (the screen off). Installed as /etc/udev/rules.d/72-unos-kiosk-power.rules.
+ACTION=="remove", GOTO="unos_kiosk_power_end"
+SUBSYSTEM=="input", KERNEL=="event*", ENV{ID_BUS}=="usb", TAG-="power-switch"
+SUBSYSTEM=="input", KERNEL=="event*", SUBSYSTEMS=="rc", TAG-="power-switch"
+LABEL="unos_kiosk_power_end"

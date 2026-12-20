@@ -4,8 +4,8 @@
 vc4 drives a display without an EDID as DVI, with no sound and 1024x768 at most (ADR-0521). The
 kernel loads this EDID at boot from the parameter drm.edid_firmware, as on the owner's Pi 400:
 
-    python3 make-edid.py 1920x1080 > /usr/lib/firmware/edid/k1-tv.bin
-    drm.edid_firmware=HDMI-A-1:edid/k1-tv.bin,HDMI-A-2:edid/k1-tv.bin   (/boot/firmware/cmdline.txt)
+    python3 make-edid.py 1920x1080 > /usr/lib/firmware/edid/unos-kiosk.bin
+    drm.edid_firmware=HDMI-A-1:edid/unos-kiosk.bin,HDMI-A-2:edid/unos-kiosk.bin   (/boot/firmware/cmdline.txt)
 
 then `sync` before the reboot: an unsynced edit of the FAT partition is lost or cut short.
 The mode is 1920x1080 (60 Hz, with 1280x720 and 1024x768 too) or 1024x768 (60 Hz).
@@ -55,7 +55,7 @@ def edid(mode):
     # The range limits: 50-75 Hz, 15-80 kHz, a pixel clock up to 150 MHz (GTF) or 80 MHz.
     clock = [15, 0x01] if mode == "1920x1080" else [8, 0x00]
     base[72:90] = bytes([0, 0, 0, 0xFD, 0, 50, 75, 15, 80, *clock, 0x0A] + [0x20] * 6)
-    base[90:108] = bytes([0, 0, 0, 0xFC, 0]) + b"K1-TV\n" + b" " * 7
+    base[90:108] = bytes([0, 0, 0, 0xFC, 0]) + b"UNOS-KIOSK\n" + b" " * 2
     base[108:126] = bytes([0, 0, 0, 0x10, 0] + [0] * 13)
     base[126] = 1                                  # one extension: CEA-861
     blocks = VIDEO[mode] + AUDIO + SPEAKERS + HDMI

@@ -1,7 +1,7 @@
 /* Test only: drm-shot-egl OUT.ppm [SCALE] writes what the display shows (the largest plane in use,
  * the primary) as a PPM scaled down by SCALE (default 2), read through the GPU: EGL imports the
  * framebuffer with its modifier, so that any tiling or compression (i915's Y-tiled CCS) reads right.
- * Needs CAP_SYS_ADMIN (GETFB2's handles). Built into k1/shot (Dockerfile.shot-x86). */
+ * Needs CAP_SYS_ADMIN (GETFB2's handles). Built into unos-kiosk-shot (Dockerfile.shot-x86). */
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
 #include <GLES2/gl2.h>

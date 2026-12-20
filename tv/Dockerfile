@@ -1,5 +1,5 @@
 # Cog (WPE WebKit) for the BPI-F3 (SpacemiT K1) with the K1's VPU and GPU from Bianbu: a menu of
-# YouTube TV and a player of the videos on the host's pools (k1-media.py, www/).
+# YouTube TV and a player of the videos on the host's pools (kiosk-media.py, www/).
 #  - Debian 13: cog 0.18, WPE WebKit 2.48, GStreamer 1.26 (Bianbu has no WPE);
 #  - Bianbu 2.3: the GStreamer plugin spacemitcodec (spacemitdec) with MPP 0.1.6 for the VPU, and
 #    the PowerVR userspace (img-gpu-powervr 24.2-6603887, the kernel driver's version) with
@@ -19,11 +19,11 @@ COPY collect-bianbu.sh /usr/local/bin/
 RUN sh /usr/local/bin/collect-bianbu.sh /out
 
 # Built against Debian's WPE WebKit, GStreamer and libdrm, the ones the final stage runs: the web
-# process extension that runs k1-tv's scripts in the pages (k1ext.c: k1-page.js; in YouTube
+# process extension that runs unos-kiosk's scripts in the pages (kioskext.c: kiosk-page.js; in YouTube
 # yt-noads.js, no ads and SponsorBlock, yt-keys.js, the remote's keys, and on a Raspberry Pi
 # yt-seek.js, a seek to a keyframe), the audio sink that
-# delays the sound to match the pictures and has the remote's volume (k1audiosink.c), and
-# k1-blank, the display off while the screen is off (the remote's Power).
+# delays the sound to match the pictures and has the remote's volume (kioskaudiosink.c), and
+# kiosk-blank, the display off while the screen is off (the remote's Power).
 FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS native
 ARG DEBIAN_FRONTEND=noninteractive
 RUN apt-get update \
@@ -35,13 +35,13 @@ RUN apt-get update \
 RUN apt-get update \
  && apt-get install -y --no-install-recommends libdrm-dev \
  && rm -rf /var/lib/apt/lists/*
-COPY k1ext.c k1audiosink.c k1-blank.c /src/
+COPY kioskext.c kioskaudiosink.c kiosk-blank.c /src/
 RUN pc=$(pkg-config --list-all | awk '/^wpe-web-process-extension-2/ {print $1; exit}') \
  && test -n "$pc" \
- && gcc -shared -fPIC -O2 -Wall -Werror -o /src/libk1ext.so /src/k1ext.c $(pkg-config --cflags --libs "$pc") \
- && gcc -shared -fPIC -O2 -Wall -Werror -o /src/libgstk1audiosink.so /src/k1audiosink.c \
+ && gcc -shared -fPIC -O2 -Wall -Werror -o /src/libkioskext.so /src/kioskext.c $(pkg-config --cflags --libs "$pc") \
+ && gcc -shared -fPIC -O2 -Wall -Werror -o /src/libgstkioskaudiosink.so /src/kioskaudiosink.c \
       $(pkg-config --cflags --libs gstreamer-1.0 gio-2.0) \
- && gcc -O2 -Wall -Werror -o /src/k1-blank /src/k1-blank.c $(pkg-config --cflags --libs libdrm)
+ && gcc -O2 -Wall -Werror -o /src/kiosk-blank /src/kiosk-blank.c $(pkg-config --cflags --libs libdrm)
 
 FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
 ARG DEBIAN_FRONTEND=noninteractive
@@ -64,7 +64,7 @@ RUN sh /usr/local/bin/pick-deps.sh /opt/bianbu /tmp/bianbu-deps && rm -rf /tmp/b
 # and YouTube serves H.264, which the VPU decodes.
 RUN sed -i 's|video/x-vp9|video/x-vq9|g' /opt/bianbu/gst/libgstspacemitcodec.so \
  && ! grep -q 'video/x-vp9' /opt/bianbu/gst/libgstspacemitcodec.so
-# python3-smbc: k1-media.py's SMB client of the LAN's shares (ADR-0512)
+# python3-smbc: kiosk-media.py's SMB client of the LAN's shares (ADR-0512)
 RUN apt-get update && apt-get install -y --no-install-recommends python3 python3-smbc \
  && rm -rf /var/lib/apt/lists/*
 
@@ -72,15 +72,15 @@ RUN apt-get update && apt-get install -y --no-install-recommends python3 python3
 # VP9 decoder (above); the software H.264 and H.265 decoders below the hardware one.
 ENV LD_LIBRARY_PATH=/opt/bianbu/lib \
     LIBGL_DRIVERS_PATH=/opt/bianbu/dri \
-    GST_PLUGIN_PATH=/opt/bianbu/gst:/usr/local/lib/k1-tv/gst \
+    GST_PLUGIN_PATH=/opt/bianbu/gst:/usr/local/lib/unos-kiosk/gst \
     GST_PLUGIN_FEATURE_RANK=spacemitdec:MAX,avdec_av1:NONE,dav1ddec:NONE,av1dec:NONE,avdec_vp9:NONE,vp9dec:NONE,avdec_h264:MARGINAL,avdec_h265:MARGINAL \
     COG_PLATFORM_NAME=drm
 # Sound to the HDMI card, whatever its index (it appears only while a display is connected).
 COPY asound.conf /etc/asound.conf
-COPY k1-check.sh k1-tv.sh remote-keys.py k1-keys.py k1-media.py /usr/local/bin/
-COPY www /usr/local/share/k1-tv/www
-COPY k1-page.js yt-noads.js yt-keys.js yt-seek.js /usr/local/share/k1-tv/
-COPY --from=native /src/libk1ext.so /usr/local/lib/k1-tv/ext/
-COPY --from=native /src/libgstk1audiosink.so /usr/local/lib/k1-tv/gst/
-COPY --from=native /src/k1-blank /usr/local/bin/
-CMD ["sh", "/usr/local/bin/k1-tv.sh"]
+COPY kiosk-check.sh unos-kiosk.sh remote-keys.py kiosk-keys.py kiosk-media.py /usr/local/bin/
+COPY www /usr/local/share/unos-kiosk/www
+COPY kiosk-page.js yt-noads.js yt-keys.js yt-seek.js /usr/local/share/unos-kiosk/
+COPY --from=native /src/libkioskext.so /usr/local/lib/unos-kiosk/ext/
+COPY --from=native /src/libgstkioskaudiosink.so /usr/local/lib/unos-kiosk/gst/
+COPY --from=native /src/kiosk-blank /usr/local/bin/
+CMD ["sh", "/usr/local/bin/unos-kiosk.sh"]

@@ -1,6 +1,6 @@
-// k1-tv's PC: Ubuntu's security and regular updates install by themselves (apt-daily-upgrade.timer,
-// 20auto-upgrades), and a reboot they need happens at 04:00 (k1-tv-reboot-wake wakes the PC for it).
-// Installed as /etc/apt/apt.conf.d/52k1-tv-unattended-upgrades.
+// unos-kiosk's PC: Ubuntu's security and regular updates install by themselves (apt-daily-upgrade.timer,
+// 20auto-upgrades), and a reboot they need happens at 04:00 (unos-kiosk-reboot-wake wakes the PC for it).
+// Installed as /etc/apt/apt.conf.d/52unos-kiosk-unattended-upgrades.
 Unattended-Upgrade::Allowed-Origins {
         "${distro_id}:${distro_codename}";
         "${distro_id}:${distro_codename}-security";

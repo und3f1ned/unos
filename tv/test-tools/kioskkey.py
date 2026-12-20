@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Test only: k1key.py DEVICE CODE[:HOLD_S] ... presses keys on an input device (writes events to it)."""
+"""Test only: kioskkey.py DEVICE CODE[:HOLD_S] ... presses keys on an input device (writes events to it)."""
 import struct
 import sys
 import time

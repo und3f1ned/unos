@@ -1,5 +1,5 @@
-// k1-tv: on a Raspberry Pi, a seek in YouTube lands on a keyframe (k1ext.c runs this in YouTube's
-// main frame when K1_TV_KEYFRAME_SEEK is 1, as Dockerfile.bcm2711 sets it; ADR-0522).
+// unos-kiosk: on a Raspberry Pi, a seek in YouTube lands on a keyframe (kioskext.c runs this in YouTube's
+// main frame when UNOS_KIOSK_KEYFRAME_SEEK is 1, as Dockerfile.bcm2711 sets it; ADR-0522).
 // A seek between two keyframes makes WebKit decode every frame from the keyframe before it, and
 // YouTube's fragments are up to about 7 s long: at 1080p50 that is up to 350 frames, which the
 // Pi's H.264 decoder needs up to 6 s for. While a seek is pending, YouTube appends the fragment
@@ -12,8 +12,8 @@
 // sample's composition offset (trun), in the track's timescale (the init segment's mdhd), when
 // that sample is a sync sample.
 (() => {
-  if (window.__k1Seek || !window.MediaSource || !window.SourceBuffer || !window.URL) return;
-  Object.defineProperty(window, "__k1Seek", { value: true });
+  if (window.__kioskSeek || !window.MediaSource || !window.SourceBuffer || !window.URL) return;
+  Object.defineProperty(window, "__kioskSeek", { value: true });
   const NEAR = 0.5; // a seek this close after a keyframe stays where it is
   const SMALL = 1; // a change of the time this small is the page's own nudge, not a seek
   const NON_SYNC = 0x10000; // sample_is_non_sync_sample, in an fMP4 sample's flags
