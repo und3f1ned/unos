@@ -1,11 +1,11 @@
-// k1-tv: in every page (k1ext.c runs it first). window.k1Osd(message) shows a message on the
+// unos-kiosk: in every page (kioskext.c runs it first). window.kioskOsd(message) shows a message on the
 // screen for 2 s: JSON {text, bar} (bar: 0-100, a level drawn under the text), or plain text.
-// k1-keys.py's messages (the sound's level) come to it through k1ext.c.
+// kiosk-keys.py's messages (the sound's level) come to it through kioskext.c.
 // And the air mouse's clicks: Cog's DRM platform gives WebKit the mouse's buttons as no button
 // (the evdev code, BTN_LEFT, where WPE wants 1), so that the page gets pointerdown, mousedown and
 // mouseup, which 0, but neither pointerup nor click. They are added here.
 (() => {
-  if (window.k1Osd) return;
+  if (window.kioskOsd) return;
   let box, timer;
   function show(message) {
     let m = message;
@@ -25,7 +25,7 @@
     clearTimeout(timer);
     timer = setTimeout(() => box.remove(), 2000);
   }
-  Object.defineProperty(window, "k1Osd", { value: show });
+  Object.defineProperty(window, "kioskOsd", { value: show });
 
   let down = null;
   addEventListener("mousedown", e => { if (e.isTrusted && e.which === 0) down = e.target; }, true);

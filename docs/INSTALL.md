@@ -1099,13 +1099,13 @@ The script:
    `unos.db-shm` there, which SQLite would apply to it), starts the previous
    images and checkout again and exits with an error. Otherwise it removes
    unused images; the previous ones stay tagged `:previous`.
-7. On a host that runs the HDMI kiosk (`k1-tv.service`, see `tv/AGENTS.md`),
+7. On a host that runs the HDMI kiosk (`unos-kiosk.service`, see `tv/AGENTS.md`),
    starts `deploy/kiosk.sh apply` in a systemd unit of its own,
-   `unos-kiosk-<time>`: when the release changed the kiosk, it builds its image
+   `unos-kiosk-update-<time>`: when the release changed the kiosk, it builds its image
    on the host, up to about 12 minutes while the kiosk plays on, restarts it
    once, and puts the old one back when the new one does not stay up. UNOS stays
    on the new release whatever becomes of the kiosk;
-   `journalctl -u unos-kiosk-<time>` shows how it ended.
+   `journalctl -u unos-kiosk-update-<time>` shows how it ended.
 
 An interrupted update (Ctrl+C, a closed SSH session, `kill`) is undone the same
 way: before the restart the checkout and the image names go back, and once

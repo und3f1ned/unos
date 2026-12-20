@@ -46,7 +46,7 @@ manager, encrypted backup uploads, health checks, CI checks).
   hidden in any case. The container stays on Docker's bridge: it asks each address of the host's
   LAN by unicast mDNS and tries its port 445 in the same 1.5 s, names the hosts that the port alone
   finds by DNS, and reads the shares through libsmbclient (`python3-smbc`, in every recipe). The
-  host's `k1-tv` passes the LAN as `K1_TV_LAN`. NFS is not supported.
+  host's `unos-kiosk` passes the LAN as `UNOS_KIOSK_LAN`. NFS is not supported.
 - **The HDMI kiosk on a PC with Intel graphics** (ADR-0513): `tv/Dockerfile.x86` (VA-API on
   Intel's media driver, Cog's cursor fitted to i915), a branch of the host script for a PC's GPU
   and sound card, and the PC's host files in `tv/pc/`: Power and a sleep timer suspend the PC,
@@ -55,13 +55,13 @@ manager, encrypted backup uploads, health checks, CI checks).
 - **An HDMI kiosk for the BPI-F3 and the BPI-W3** (ADR-0510), in `tv/`, outside UNOS's release:
   while a display is connected, a board shows a menu of YouTube TV and of the videos on its pools,
   never the OS console, driven by a BLE air-mouse remote. Cog (WPE WebKit) runs straight on DRM in
-  one container, `k1-tv`, which mounts the pools read-only with their hidden folders, `apps`,
+  one container, `unos-kiosk`, which mounts the pools read-only with their hidden folders, `apps`,
   `lost+found` and restored copies covered (ADR-0511) and publishes no port; its player serves only
   the videos it lists.
   YouTube TV plays without ads and with SponsorBlock, drawn at the display's own mode: 4K60 AV1
   with hardware decoding on the BPI-W3, H.264 up to 1080p on the BPI-F3. Home or a held Back returns to the menu, Power turns the screen off (not
   the NAS: USB remotes lose logind's power-switch tag), and the volume keys set the sound's level.
-  The host's `/usr/local/sbin/k1-tv`, `k1-tv.service` and `72-k1-tv-power.rules` are installed by
+  The host's `/usr/local/sbin/unos-kiosk`, `unos-kiosk.service` and `72-unos-kiosk-power.rules` are installed by
   hand; the image is built on each board, from `tv/Dockerfile` (K1) or `tv/Dockerfile.rk3588`
   (RK3588).
 - **A reboot of a SpacemiT K1 is a power cycle**: `install.sh` adds a hook of systemd-shutdown that,
@@ -298,9 +298,15 @@ manager, encrypted backup uploads, health checks, CI checks).
   but a GitHub-hosted runner, and the check one with pools.
 
 ### Changed
+- **The HDMI kiosk is named `unos-kiosk`** (ADR-0526): its container and service
+  `unos-kiosk`, its image `unos-kiosk`, its settings `UNOS_KIOSK_*`, its data
+  `/mnt/pools/data/apps/unos-kiosk/data` on a board and `/srv/unos-kiosk` on a PC or a
+  Raspberry Pi, and the unit of its update `unos-kiosk-update-<time>`. A host that runs the
+  kiosk as `k1-tv` moves to the new names once, by hand, with ADR-0526's steps; until then an
+  update of UNOS leaves its kiosk as it is. The Containers page no longer lists the kiosk.
 - **An update of UNOS brings the HDMI kiosk with it** (ADR-0520): on a host that runs the kiosk,
   `update.sh`, and so System → Updates, ends by starting the new `deploy/kiosk.sh apply` in the unit
-  `unos-kiosk-<time>`. When the release changed `tv/`, it builds the kiosk image on the host while
+  `unos-kiosk-update-<time>`. When the release changed `tv/`, it builds the kiosk image on the host while
   the old one plays on, installs the host pieces that changed, restarts the kiosk once, and puts the
   old one back when the new one does not stay up; UNOS stays on the new release either way. On the
   kitchen PC, which has no UNOS, `kiosk.sh update` does the same by hand. No kiosk image is

@@ -53,7 +53,7 @@ RELEASE_TAG='^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
 BACKUP_DIR="/var/lib/unos/backups"
 SECRETS_FILE="/etc/unos/secrets.env"
 # The unit of a host that runs the HDMI kiosk (tv/, start_kiosk_update).
-KIOSK_UNIT_FILE="/etc/systemd/system/k1-tv.service"
+KIOSK_UNIT_FILE="/etc/systemd/system/unos-kiosk.service"
 # Seconds the new version gets to answer over HTTP and HTTPS once
 # `docker compose up` has returned, before it is rolled back.
 HEALTH_TIMEOUT="${UNOS_HEALTH_TIMEOUT:-300}"
@@ -927,7 +927,7 @@ print_completion() {
 start_kiosk_update() {
     local script="$UNOS_INSTALL_DIR/deploy/kiosk.sh" unit
     [ -e "$KIOSK_UNIT_FILE" ] && [ -x "$script" ] || return 0
-    unit="unos-kiosk-$(date +%Y%m%d-%H%M%S)"
+    unit="unos-kiosk-update-$(date +%Y%m%d-%H%M%S)"
     # A system unit has no HOME of its own; git and docker read their settings
     # there. After=: a shutdown stops it before Docker, which putting the old
     # kiosk back needs.

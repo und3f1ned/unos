@@ -1,4 +1,4 @@
-/* k1-tv: the display off while the screen is off (the remote's Power, k1-keys.py): k1-tv.sh runs
+/* unos-kiosk: the display off while the screen is off (the remote's Power, kiosk-keys.py): unos-kiosk.sh runs
  * this instead of Cog. As the DRM master it turns every CRTC off, so that HDMI carries no signal and
  * the TV can go to standby, and holds the device until it is ended (SIGTERM, any key); then Cog
  * takes the display again. */
@@ -33,9 +33,9 @@ main (void)
                 for (int c = 0; c < res->count_crtcs; c++) {
                     int r = drmModeSetCrtc (fd, res->crtcs[c], 0, 0, 0, NULL, 0, NULL);
                     if (r)
-                        fprintf (stderr, "k1-blank: %s, CRTC %u: %s\n", cards.gl_pathv[i], res->crtcs[c], strerror (-r));
+                        fprintf (stderr, "kiosk-blank: %s, CRTC %u: %s\n", cards.gl_pathv[i], res->crtcs[c], strerror (-r));
                 }
-                fprintf (stderr, "k1-blank: %s off\n", cards.gl_pathv[i]);
+                fprintf (stderr, "kiosk-blank: %s off\n", cards.gl_pathv[i]);
                 display = fd;
             } else if (fd >= 0) {
                 close (fd);
@@ -45,7 +45,7 @@ main (void)
         globfree (&cards);
     }
     if (display < 0)
-        fprintf (stderr, "k1-blank: no display found\n");
+        fprintf (stderr, "kiosk-blank: no display found\n");
     sigwait (&stop, &sig);
     return 0;
 }

@@ -6062,7 +6062,7 @@
     {
       "id": "device.hdmi-kiosk",
       "category": "device",
-      "description": "While an HDMI display is connected to the BPI-F3 or the BPI-W3, the board shows the HDMI kiosk instead of the OS console: a menu of YouTube TV and of the videos on its pools in Cog on DRM, driven by a BLE air-mouse remote, in one container per board built from tv/, with the host's k1-tv.service and udev rule",
+      "description": "While an HDMI display is connected to the BPI-F3 or the BPI-W3, the board shows the HDMI kiosk instead of the OS console: a menu of YouTube TV and of the videos on its pools in Cog on DRM, driven by a BLE air-mouse remote, in one container per board built from tv/, with the host's unos-kiosk.service and udev rule",
       "steps": [
         "With a display connected, the board shows the menu, never the OS console; with it disconnected the container stops, and it starts again when a display comes back, when it exits and when an input device is plugged in or out",
         "YouTube TV is drawn at the display's own mode, 4K included, without ads and with SponsorBlock's segments skipped; on the BPI-W3 4K60 AV1 plays with hardware decoding and no dropped frame, and on the BPI-F3 YouTube serves H.264, up to 1080p",
@@ -6070,7 +6070,7 @@
         "The remote: the arrows, OK and Back in YouTube and the kiosk's pages, the mic opens YouTube's Search, Home or Back held for 1 s returns to the menu, the volume keys and mute set the level with a message on the screen, Power turns the screen off and any key on again, and the air mouse's cursor parks in its corner",
         "A remote's or a USB keyboard's Power never powers off or suspends the NAS, and the board's own power key still does",
         "The container is not privileged, publishes no port and gets only its board's display, GPU, VPU, DMA-heap, sound and input nodes, and the RK3588's RGA; it sees the pools read-only with every folder named .*, apps, lost+found, restore_* or restored-* down to four levels covered by an empty read-only tmpfs (ADR-0511); WebKit's sandbox is off, as Cog on DRM needs (ADR-0510)",
-        "After a reboot of each board, k1-tv.service unbinds the console and shows the menu again, and the udev rule still keeps the remote's Power from the NAS (ADR-0018)"
+        "After a reboot of each board, unos-kiosk.service unbinds the console and shows the menu again, and the udev rule still keeps the remote's Power from the NAS (ADR-0018)"
       ],
       "verified_by": [
         "supervisor/tests/test_tv_kiosk.py",
@@ -6084,7 +6084,8 @@
         "ADR-0018",
         "ADR-0287",
         "ADR-0200",
-        "ADR-0013"
+        "ADR-0013",
+        "ADR-0526"
       ],
       "notes": "Built 2026-11-29 to 2026-12-03 on both boards from sources that lived in a session's scratch folder and in the boards' build folders /mnt/pools/data/apps/k1-cog/build; they came into the repository as tv/ on 2026-12-03, at the owner's word (ADR-0510). The changes against what the boards build: the base images pinned by tag and digest (ADR-0305), which the boards' builds took from the tags debian:trixie-slim and bianbu:2.3.5, so the next build there may start from a newer base than the image that runs now, and the build arguments that named them removed; lint fixes for ruff and shellcheck (imports one per line, files opened with with, a lambda made a def, a parenthesised and, two shellcheck directives, the test tools reflowed, and a docstring note in drm-shot.py); one comment of k1-tv.sh in English; and, from three reviews in a fresh context (ADR-0017), changes of behaviour that no board runs yet (ADR-0511): k1-tv-host.sh covers every folder named .*, apps, lost+found, restore_* or restored-* down to four levels below the pools with an empty read-only tmpfs, its names passed from find with NULs into an array so that none becomes an option of docker run, and refuses to start when one cannot be covered or the walk fails; k1-media.py refuses with 404 those names at any depth, what a link (a .srt's included) leads out of the pools and a file that is no video, and with 403 a request whose Host is not its own; and its natural sort no longer fails on a digit that is no number (1²2). Checked on the boards before that, by the session that built it: on the BPI-W3 (image 59ce1e91f235 from Dockerfile.rk3588) YouTube 4K60 AV1 with 0 dropped frames at about 45% GPU and 56 °C, sound to HDMI, the volume and mute, the mic opening Search, Back held to the menu, Power turning the screen off and on and the cursor parking; on the BPI-F3 (from Dockerfile) every remote key, earlier, and the current yt-keys.js built but not yet watched, as its display was on the W3. supervisor/tests/test_tv_kiosk.py (88 tests) runs k1-media.py against a pools folder of its own (listing, ranges, subtitles, the refusals and the Host check of ADR-0511, www only for the static pages), runs k1-tv-host.sh's start with fake docker, readlink, seq and sleep and checks every argument of its docker run (no privilege, no port, the pools read-only, the covered folders, a name with newlines as one argument, a failed walk, a media root with a trailing slash, the board's nodes), and its stop and usage; it runs yt-keys.js's capability answers with node and reads the unit, the udev rule and the recipes (the same kiosk files and native stage in both, every fetched source pinned by its full commit, each edit of a fetched file checked in the same step); test_deploy_scripts.py checks that each FROM line names a tag and a digest. The tests of the reviews' changes failed on the handoff's files and each on a mutation of the fix; the others were written after the code and each fails on a mutation of what it checks (the pools mounted read-write, the media root's check removed, 120 fps allowed, the grep after an edit removed). The review's other findings are fixed in the docs: maintenance.md's pass of the base images names tv/ as its exception, and ADR-0510 says the F3 gets 1080p H.264 and that WebKit's fixes come only with a rebuild. passes stays false: the host pieces have had no reboot check on either board (ADR-0018), the boards run the handoff's host script and k1-media.py until the owner installs and rebuilds from tv/, and the F3 has not shown the current yt-keys.js."
     },
@@ -6096,8 +6097,8 @@
         "The video list starts with an entry for the network, which lists the hosts of the host's LAN that answer a unicast mDNS query for _smb._tcp, by their announced name, or whose port 445 accepts, by their name in DNS or their address, and have a share that opens as guest, a UNOS board with a guest share among them; it says so when there is none, and comes within about 1.5 s plus each listed host's share check (0.5 s more when DNS is slow)",
         "A host lists its shares that open as the user guest with an empty password, never one that needs a password nor a special share ending with $; a share lists its folders and videos as the pools do, with their .srt subtitles",
         "A video of a share plays smoothly and seeks with the remote's arrows through Range requests, and Back returns to the folder above, up to the network's list and the pools' root",
-        "k1-media.py lists and serves on the network only a host that its last search found, a share that opened as guest, videos, the .srt beside one, and no name hidden in any case (a dot name, apps, lost+found or a restore's copy) nor one SMB reads as more than a name; it still answers only its own Host (ADR-0511, ADR-0512)",
-        "The container stays on Docker's bridge network, unprivileged, with no password stored: the host's k1-tv passes the LAN as K1_TV_LAN, and the image carries python3-smbc (ADR-0512)"
+        "kiosk-media.py lists and serves on the network only a host that its last search found, a share that opened as guest, videos, the .srt beside one, and no name hidden in any case (a dot name, apps, lost+found or a restore's copy) nor one SMB reads as more than a name; it still answers only its own Host (ADR-0511, ADR-0512)",
+        "The container stays on Docker's bridge network, unprivileged, with no password stored: the host's unos-kiosk passes the LAN as UNOS_KIOSK_LAN, and the image carries python3-smbc (ADR-0512)"
       ],
       "verified_by": [
         "supervisor/tests/test_tv_kiosk.py"
@@ -6108,7 +6109,8 @@
         "ADR-0511",
         "ADR-0510",
         "ADR-0339",
-        "ADR-0275"
+        "ADR-0275",
+        "ADR-0526"
       ],
       "notes": "Built on 2026-12-03 at the owner's request, in the worktree device.kiosk-shares; checked by tests over a fake SMB layer and a stand-in of python3-smbc. On 2026-12-03 steps 2 and 3 passed on the mini PC's display (PROGRESS.md Log): a Samba server's guest shares listed and opened, a 1080p film played at its frame rate, seeks, and Back up to the menu. On 2026-12-04, at the owner's word, the search also scans the LAN's port 445 in the same 1.5 s (ADR-0512): run from the workstation on the LAN, it found the BPI-F3, which answers no mDNS query because Home Assistant binds port 5353 of its address, by its port, in 1.5 s; the F3 serves no guest share, so it refuses the guest and is not listed (ADR-0339). The BPI-W3 did not answer on port 445 there. Missing for step 1: a UNOS board with a guest share on the kiosk's list, on a display, and whether UNOS's share list names a guest share to the user guest (ADR-0339). Then, on each board, the host script installed and the image rebuilt, the steps on its display and a reboot check (ADR-0018). NFS is not supported (ADR-0512)."
     },
@@ -6118,11 +6120,11 @@
       "description": "The HDMI kiosk also runs on the kitchen's mini PC, Ubuntu with Intel graphics and no pools: the image from tv/Dockerfile.x86, the host script's PC branch and the PC's host files of tv/pc/, which let Power and a sleep timer suspend the PC and the remote wake it",
       "steps": [
         "With the TV connected, the PC shows the menu, never the OS console, from the boot on; YouTube plays with VA-API decoding (VP9, no AV1) at 1080p60 with no dropped frame, and refuses HDR streams",
-        "The sound goes to the USB adapter of K1_TV_PC_SOUND while it is plugged in, else to the HDMI of Intel's HD Audio",
+        "The sound goes to the USB adapter of UNOS_KIOSK_PC_SOUND while it is plugged in, else to the HDMI of Intel's HD Audio",
         "The remote's Power suspends the PC, and any key of the remote wakes it with the kiosk as it was; the air mouse's cursor shows (i915's cursor of 64, 128 or 256 pixels square)",
-        "The PC suspends after K1_TV_SLEEP_AFTER seconds without a display, or K1_TV_IDLE_SLEEP seconds with nothing played and no key, never within 60 s of a start or a wake, while someone is logged in, or within 10 minutes of a scheduled reboot",
+        "The PC suspends after UNOS_KIOSK_SLEEP_AFTER seconds without a display, or UNOS_KIOSK_IDLE_SLEEP seconds with nothing played and no key, never within 60 s of a start or a wake, while someone is logged in, or within 10 minutes of a scheduled reboot",
         "Ubuntu's updates install every day, and a reboot that one needs happens at 04:00, with the RTC waking the PC two minutes before",
-        "After a reboot, k1-tv.service shows the menu again, the remote still wakes the PC and the sleep timer runs (ADR-0018)"
+        "After a reboot, unos-kiosk.service shows the menu again, the remote still wakes the PC and the sleep timer runs (ADR-0018)"
       ],
       "verified_by": [
         "supervisor/tests/test_tv_kiosk.py"
@@ -6134,7 +6136,8 @@
         "ADR-0510",
         "ADR-0512",
         "ADR-0018",
-        "ADR-0211"
+        "ADR-0211",
+        "ADR-0526"
       ],
       "notes": "Set up on 2026-12-03 on the kitchen's mini PC, outside UNOS; its files came into tv/ on 2026-12-04 at the owner's word, with the network shares (device.kiosk-shares). Checked there on 2026-12-03: a boot to multi-user with no failed unit and no console on the TV, VA-API decoding, YouTube 1080p60 VP9 with no dropped frame, sound on the USB adapter, a suspend by the timer (set to 90 s) with a wake by the RTC, a wake by the remote's OK, and a dry run of unattended-upgrades; the network shares played there too (device.kiosk-shares). Changed when the files came in: the drop-in names /srv/k1-tv/videos instead of the kitchen PC's user's Videos folder, and 20auto-upgrades says where it is installed; tests were written after the code (the recipes, the PC branch as text, the sleep timer on a fake clock, the host files, the HDR answers). A review in a fresh context changed, after the PC's checks: a wake told by the clock's jump of more than 10 s, the RTC's alarm cleared at each suspend, and the cursor's framebuffer 64, 128 or 256 pixels square (ADR-0513). Found on 2026-12-13: the PC did not wake for a scheduled reboot, because logind drops the reboot at the sleep timer's suspend, before the hook reads it, so no update had ever rebooted it at 04:00; the hook now goes by /run/reboot-required (ADR-0519). Checked there that day, with the files of tv/ installed as they are here, but for comments: a reboot (ADR-0018), and a sleep, a wake by the RTC and the reboot after it, with the hook's times moved a few minutes ahead. passes stays false: not checked yet are YouTube's sign-in, a reboot at 04:00 that a real update asks for, a wake by the remote's Power (logind may suspend again), and the cursor's framebuffer since the review."
     },
@@ -6245,7 +6248,7 @@
         "A video on a guest SMB share of the LAN plays from the network entry",
         "The sound goes to the HDMI port the display is on, when the display takes sound",
         "A mouse shows Cog's cursor on the display; without one there is no cursor",
-        "After a reboot, k1-tv.service shows the menu again (ADR-0018)",
+        "After a reboot, unos-kiosk.service shows the menu again (ADR-0018)",
         "On the BPI-F3, the BPI-W3 and the kitchen PC, with the release that has it: tty63 in front with its keyboard off while the kiosk shows, and on the boards a Power from CEC or IR turning the screen off, never the host, after their reboot check"
       ],
       "verified_by": [
@@ -6260,14 +6263,15 @@
         "ADR-0518",
         "ADR-0520",
         "ADR-0018",
-        "ADR-0211"
+        "ADR-0211",
+        "ADR-0526"
       ],
       "notes": "Built and installed on the owner's Pi 400 by hand on 2026-12-18 (PROGRESS.md Log): Raspberry Pi OS Lite 64-bit on Debian 13, kernel 6.18, Docker from Debian, the image k1/cog:latest built on the Pi from tv/Dockerfile.bcm2711, the host script, unit, 72-k1-tv-power.rules and tv/pi/'s drop-in installed, /srv/k1-tv/{data,videos}. Checked on its display: step 1 (the menu, the keyboard, tty63 with K_OFF through a getty restart, Fn+F10 turning the screen off and on after a boot), step 2 (H.264 by bcm2835-codec at about 15% of a core, 8-bit HEVC by rpi-hevc-dec at about 22%, both with a correct picture; 10-bit HEVC does not play, ADR-0521), step 3 (YouTube TV as a guest, Big Buck Bunny through the H.264 decoder at about 38%), step 6 without a mouse only (no cursor; no mouse to plug in). Open: step 4 (no guest share on the Pi's LAN), step 5 (the owner's display gives no EDID, and vc4 drives such a display as DVI, without sound; with an EDID forced through debugfs the port ran as HDMI and the owner heard a test video's sound, and the Pi now loads a 1080p one from tv/test-tools/make-edid.py at boot through drm.edid_firmware, with which YouTube played 1080p; a display with its own EDID is still to see), step 6 with a mouse, step 8 (the boards and the PC, with the release). Step 7 passed: three reboots, the menu back each time, 1080p from the EDID, logind watching no input device, Power from the keyboard and CEC turning the screen off and on."
     },
     {
       "id": "device.kiosk-pi400-resume",
       "category": "device",
-      "description": "On the Raspberry Pi's kiosk, YouTube plays a video resumed where another device left it: a seek lands on a keyframe (tv/yt-seek.js, run by k1ext.c when K1_TV_KEYFRAME_SEEK is 1, set by tv/Dockerfile.bcm2711 only)",
+      "description": "On the Raspberry Pi's kiosk, YouTube plays a video resumed where another device left it: a seek lands on a keyframe (tv/yt-seek.js, run by kioskext.c when UNOS_KIOSK_KEYFRAME_SEEK is 1, set by tv/Dockerfile.bcm2711 only)",
       "steps": [
         "On the Pi, a YouTube video resumed deep into one of its fragments starts playing within a few seconds, at the next keyframe, with sound",
         "A video from its start still plays, and a seek forward and back with the arrows during playback plays on",
@@ -6280,7 +6284,8 @@
       "adr": [
         "ADR-0522",
         "ADR-0521",
-        "ADR-0510"
+        "ADR-0510",
+        "ADR-0526"
       ],
       "notes": "Prototyped on the owner's Pi 400 on 2026-12-19 with the script put into the running container, then checked on the image built there by deploy/kiosk.sh apply from a clone of the branch (PROGRESS.md Log): steps 1 and 2 passed (a resume at about 21:40 of a 1080p50 video, a video from its start, a scrub of 21 minutes forward). Open: step 3 on the boards and the kitchen PC, with the release that has it (supervisor/tests/test_tv_kiosk.py checks that only Dockerfile.bcm2711 sets K1_TV_KEYFRAME_SEEK)."
     },
@@ -6346,6 +6351,27 @@
         "ADR-0513"
       ],
       "notes": "Found on the owner's N3160 on 2026-12-19 (PROGRESS.md Log): a black screen with the modeset renderer (no frame buffer of a Y-tiled buffer) and with a 10-bit GLES frame (FIFO underruns, black until a reboot), and software decoding (iHD does not know Braswell). An image change only: the host pieces stay."
+    },
+    {
+      "id": "device.kiosk-rename",
+      "category": "device",
+      "description": "The HDMI kiosk's names in the code and on the hosts are unos-kiosk instead of k1-tv: the container and service unos-kiosk, the image unos-kiosk, the settings UNOS_KIOSK_*, the kiosk's files kiosk-*, and the update's unit unos-kiosk-update-<time>; each host that runs it moves to the new names once, by hand",
+      "steps": [
+        "No name of the kiosk in tv/, deploy/, the kiosk's tests and the docs that describe the code now is k1-tv, k1/cog, K1_TV_ or a kiosk file named k1-*: git grep finds only the SpacemiT K1 chip, the ADRs before ADR-0526 and PROGRESS.md's Log",
+        "supervisor/tests/test_tv_kiosk.py and supervisor/tests/test_deploy_scripts.py pass with the new names: the host script, the unit, the power rule, kiosk.sh and update.sh",
+        "On the Celeron N3160 board, after the move of ADR-0526's steps, deploy/kiosk.sh apply builds and installs unos-kiosk, unos-kiosk.service runs the container unos-kiosk with the data of /srv/unos-kiosk, and the menu and YouTube show on its display"
+      ],
+      "verified_by": [
+        "supervisor/tests/test_tv_kiosk.py",
+        "supervisor/tests/test_deploy_scripts.py"
+      ],
+      "passes": false,
+      "adr": [
+        "ADR-0526",
+        "ADR-0510",
+        "ADR-0520"
+      ],
+      "notes": "Decided by the owner on 2026-12-20 (ADR-0526), before the kiosk ships with UNOS."
     }
   ]
 }

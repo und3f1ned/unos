@@ -1,19 +1,19 @@
 #!/usr/bin/env python3
-"""The keys of k1-tv that are not the page's. Reads every input device without grabbing it, so
+"""The keys of unos-kiosk that are not the page's. Reads every input device without grabbing it, so
 the page still gets every key, and acts on these:
-  Home (KEY_HOME, KEY_HOMEPAGE), or Back held for a second: Cog ends, and k1-tv.sh starts it
+  Home (KEY_HOME, KEY_HOMEPAGE), or Back held for a second: Cog ends, and unos-kiosk.sh starts it
       again at the menu;
-  Power: the screen goes off. Cog ends, and k1-tv.sh runs k1-blank, which turns the display off,
-      while /tmp/k1-tv/screen-off exists. Any key turns it on again, at the menu. With
-      K1_TV_POWER=host (a PC, k1-tv-host.sh) Power is the host's: its logind suspends it, and the
+  Power: the screen goes off. Cog ends, and unos-kiosk.sh runs kiosk-blank, which turns the display off,
+      while /tmp/unos-kiosk/screen-off exists. Any key turns it on again, at the menu. With
+      UNOS_KIOSK_POWER=host (a PC, unos-kiosk-host.sh) Power is the host's: its logind suspends it, and the
       kiosk is as it was when the host wakes. With it too, any key or move touches /data/input (at
       most every 10 s), the last input that the host's sleep timer counts from;
-  VOL+ / VOL- / mute: the sound's level. It goes to /tmp/k1-tv/volume ("level muted"), which
-      k1audiosink follows, and is kept in /data/volume;
+  VOL+ / VOL- / mute: the sound's level. It goes to /tmp/unos-kiosk/volume ("level muted"), which
+      kioskaudiosink follows, and is kept in /data/volume;
   the air mouse (a remote's mouse mode): Cog's cursor, always on the screen, goes to its corner
       after 3 s without moving, and when Cog starts.
-Messages for the screen (the level) go to /tmp/k1-tv/osd, which k1ext shows in the page.
-The devices are read once: k1-tv restarts the container when they change."""
+Messages for the screen (the level) go to /tmp/unos-kiosk/osd, which kioskext shows in the page.
+The devices are read once: unos-kiosk restarts the container when they change."""
 import fcntl
 import glob
 import json
@@ -24,13 +24,13 @@ import struct
 import subprocess
 import time
 
-RUN, DATA = "/tmp/k1-tv", "/data"
+RUN, DATA = "/tmp/unos-kiosk", "/data"
 EV_SYN, EV_KEY, EV_REL = 0, 1, 2
 KEY_ESC, KEY_HOME, KEY_MUTE, KEY_VOLUMEDOWN, KEY_VOLUMEUP, KEY_POWER, KEY_BACK, KEY_HOMEPAGE = \
     1, 102, 113, 114, 115, 116, 158, 172
 HOME, BACK = {KEY_HOME, KEY_HOMEPAGE}, {KEY_ESC, KEY_BACK}
 BACK_HOLD, STEP, PARK_AFTER = 1.0, 5, 3.0
-POWER_IS_HOSTS = os.environ.get("K1_TV_POWER") == "host"
+POWER_IS_HOSTS = os.environ.get("UNOS_KIOSK_POWER") == "host"
 SKIP = ("spacemit pwrkey", "Headset Jack", "rk805 pwrkey", "bt-powerkey", "rk-headset")  # the boards' own
 EVENT = struct.Struct("llHHi")  # struct input_event on a 64-bit kernel
 INJECT = struct.Struct("qqHHi")
@@ -63,7 +63,7 @@ def write_atomic(path, text):
 
 
 def log(*a):
-    print("k1-keys:", *a, flush=True)
+    print("kiosk-keys:", *a, flush=True)
 
 
 class Keys:
@@ -114,7 +114,7 @@ class Keys:
                 os.unlink(f"{RUN}/screen-off")
             except FileNotFoundError:
                 pass
-            subprocess.run(["pkill", "-x", "k1-blank"], check=False)
+            subprocess.run(["pkill", "-x", "kiosk-blank"], check=False)
         else:
             log("screen off")
             open(f"{RUN}/screen-off", "w").close()

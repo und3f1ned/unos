@@ -1,6 +1,6 @@
 """The HDMI kiosk of tv/ (ADR-0510): what its files promise, checked on this machine.
 
-- k1-media.py, the menu's and the player's web server, runs here against a folder of its own: it
+- kiosk-media.py, the menu's and the player's web server, runs here against a folder of its own: it
   lists and serves only what is below its media root and its www folder (a path or a link that
   leaves them is a 404), hides the names it should, serves videos only, answers Range requests and
   turns a .srt into WebVTT; it listens on 127.0.0.1 only and answers only its own Host (ADR-0511).
@@ -9,29 +9,29 @@
   and TCP exchanges on the loopback, the shares that open as guest, their folders and videos under
   the same rules, case-insensitive, and Range requests.
   The SMB layer itself runs against a stand-in of python3-smbc.
-- k1-tv-host.sh, the host's `/usr/local/sbin/k1-tv`, runs with a fake docker and ip: `start` with
+- unos-kiosk-host.sh, the host's `/usr/local/sbin/unos-kiosk`, runs with a fake docker and ip: `start` with
   every argument of its `docker run` checked (the pools read-only with what the player hides
   covered, no port published, no privilege, the device nodes of the K1, the host's LAN), `stop`
   and the usage; the RK3588's and the PC's branches of `start` are read from the script, and the
   Raspberry Pi's runs against a fake of its device nodes and sysfs (ADR-0521). `watch` runs on a
   fake clock, for the PC's sleep timer (ADR-0513). The perl of `console`, which brings a console
   with its keyboard off to the front, runs with a spy for its ioctls.
-- k1-tv.service, the udev rule 72-k1-tv-power.rules and the host files of the PC (tv/pc/) and of
+- unos-kiosk.service, the udev rule 72-unos-kiosk-power.rules and the host files of the PC (tv/pc/) and of
   the Raspberry Pi (tv/pi/) are read as text.
 - The four image recipes build from the same files and install the same SMB client, every file
   they copy is in tv/, and every source they fetch is pinned by its full commit (the base images'
   digests are test_deploy_scripts.py's, ADR-0305); the Raspberry Pi's takes Debian's packages
   alone, and its decoders' ranks and Cog's renderer are read as text.
-- k1-tv.sh's loop runs in a shell whose cog and pkill only write down their calls, its choice of
+- unos-kiosk.sh's loop runs in a shell whose cog and pkill only write down their calls, its choice of
   the sound card against a copy of asound.conf, its choice of Cog's cursor against copies of
   /proc/bus/input/devices, and its settings of an Intel GPU before Skylake against a fake
-  /sys/class/drm (ADR-0525); k1-keys.py's is_rc runs against a fake sysfs.
-- k1audiosink.c is read as text: the remote's level is on an element that playbin does not take
+  /sys/class/drm (ADR-0525); kiosk-keys.py's is_rc runs against a fake sysfs.
+- kioskaudiosink.c is read as text: the remote's level is on an element that playbin does not take
   for the page's volume.
 - yt-keys.js's answers to YouTube's capability queries, HDR's refused, run with node, in a stand-in
   of the page's window: without node the tests skip. So does yt-seek.js, the Raspberry Pi's seek
   of YouTube to a keyframe (ADR-0522), in a stand-in of a media element and its MediaSource, fed
-  fMP4 boxes made here; that only the Pi's image runs it is read from k1ext.c and the recipes.
+  fMP4 boxes made here; that only the Pi's image runs it is read from kioskext.c and the recipes.
 - test-tools/make-edid.py's EDIDs, for a display that gives none (ADR-0521), are parsed here.
 
 Nothing here runs a container, Cog or the boards' hardware: those are the device's (ADR-0018).
@@ -64,12 +64,12 @@ import pytest
 
 REPO = Path(__file__).resolve().parents[2]
 TV = REPO / "tv"
-HOST_SCRIPT = TV / "k1-tv-host.sh"
-MEDIA_SERVER = TV / "k1-media.py"
+HOST_SCRIPT = TV / "unos-kiosk-host.sh"
+MEDIA_SERVER = TV / "kiosk-media.py"
 
 
 def _media_module():
-    spec = importlib.util.spec_from_file_location("k1_media", MEDIA_SERVER)
+    spec = importlib.util.spec_from_file_location("kiosk_media", MEDIA_SERVER)
     assert spec and spec.loader
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
@@ -79,7 +79,7 @@ def _media_module():
 MEDIA = _media_module()
 
 
-# k1-media.py
+# kiosk-media.py
 
 @pytest.fixture
 def pools(tmp_path: Path) -> Path:
@@ -138,7 +138,7 @@ def www(tmp_path: Path) -> Path:
 
 
 class FakeSmb:
-    """k1-media.py's SMB layer over a tree: {address: {share: folder}}, where a folder is a dict of
+    """kiosk-media.py's SMB layer over a tree: {address: {share: folder}}, where a folder is a dict of
     names, a file is bytes and a share that needs a password is None; an address that is missing
     does not answer. It records each (address, share, path) it is asked for."""
 
@@ -379,7 +379,7 @@ def test_the_pages_come_from_www_only(server, www):
 
 
 def test_the_server_listens_on_the_loopback_only():
-    # The container publishes no port (k1-tv-host.sh), and the server binds 127.0.0.1 besides.
+    # The container publishes no port (unos-kiosk-host.sh), and the server binds 127.0.0.1 besides.
     binds = [node for node in ast.walk(ast.parse(MEDIA_SERVER.read_text()))
              if isinstance(node, ast.Call) and getattr(node.func, "id", None) == "ThreadingHTTPServer"]
     assert len(binds) == 1
@@ -387,7 +387,7 @@ def test_the_server_listens_on_the_loopback_only():
     assert isinstance(address, ast.Tuple) and ast.literal_eval(address.elts[0]) == "127.0.0.1"
 
 
-# k1-media.py's network shares (ADR-0512)
+# kiosk-media.py's network shares (ADR-0512)
 
 def _listing(server, path):
     status, _, body = _get(server, f"/api/list?path={path}")
@@ -985,7 +985,7 @@ def test_the_server_starts_with_or_without_the_network(monkeypatch, request, cap
         serve_forever=lambda: started.append((address, handler.net))))
     for name in ("root", "www", "net"):
         monkeypatch.setattr(MEDIA.Handler, name, getattr(MEDIA.Handler, name))
-    monkeypatch.setattr(sys, "argv", ["k1-media.py", "--lan", lan])
+    monkeypatch.setattr(sys, "argv", ["kiosk-media.py", "--lan", lan])
 
     MEDIA.main()
 
@@ -994,7 +994,7 @@ def test_the_server_starts_with_or_without_the_network(monkeypatch, request, cap
     assert ("no network shares" in capsys.readouterr().err) == (lan != "" and smbc == "missing")
 
 
-# k1-tv-host.sh and the container it starts
+# unos-kiosk-host.sh and the container it starts
 
 RK3588 = Path("/dev/mpp_service").exists()
 PC = any(Path("/dev/dri/by-path").glob("pci-*-card"))  # Intel graphics, as the kitchen PC's (Dockerfile.x86)
@@ -1038,7 +1038,7 @@ def _calls(calls: Path) -> list[list[str]]:
 def _start(env: dict[str, str], media: Path | str, data: Path) -> subprocess.CompletedProcess:
     """start() of the sourced script, as watch runs it, with the media root and data folder given."""
     return subprocess.run(["bash", "-c", '. "$1" && start', "test", str(HOST_SCRIPT)],
-                          env={**env, "K1_TV_MEDIA": str(media), "K1_TV_DATA": str(data)},
+                          env={**env, "UNOS_KIOSK_MEDIA": str(media), "UNOS_KIOSK_DATA": str(data)},
                           capture_output=True, text=True, timeout=30)
 
 
@@ -1048,14 +1048,14 @@ def media_root(tmp_path: Path) -> Path:
     snapshot's and an off-device restored copy, a volume with UNOS's folders and a restore of its own,
     and a hidden folder deeper than HIDE_DEPTH."""
     root = tmp_path / "pools"
-    for folder in ("data/.docker/volumes", "data/.containerd", "data/.unos-trash", "data/apps/k1-cog/data",
+    for folder in ("data/.docker/volumes", "data/.containerd", "data/.unos-trash", "data/apps/unos-kiosk/data",
                    "data/lost+found", "data/..dots", "data/Movies/.thumbs", "data/Movies/apps",
                    "data/restore_1/apps/immich", "data/restore_1/.docker", "data/restored-1/mnt/pools/data/apps",
                    "data/vol/.unos-iscsi",
                    "data/vol/.snapshots/1", "data/vol/restore_2/apps", "data/vol/Films/2024/.deep",
                    "media2/apps", "media2/Series", ".cache"):
         (root / folder).mkdir(parents=True)
-    (root / "data" / ".hidden-file").write_text("a file, which k1-media.py refuses")
+    (root / "data" / ".hidden-file").write_text("a file, which kiosk-media.py refuses")
     return root
 
 
@@ -1063,7 +1063,7 @@ def media_root(tmp_path: Path) -> Path:
 @pytest.mark.parametrize("slash", ["", "/"])
 def test_start_runs_the_container_with_exactly_these_arguments(fake_host, media_root, slash):
     env, calls = fake_host
-    data = media_root / "data" / "apps" / "k1-cog" / "data"
+    data = media_root / "data" / "apps" / "unos-kiosk" / "data"
 
     done = _start(env, f"{media_root}{slash}", data)
 
@@ -1081,8 +1081,8 @@ def test_start_runs_the_container_with_exactly_these_arguments(fake_host, media_
     covered = run[first:first + 2 * len(hidden)]
     assert covered[::2] == ["--tmpfs"] * len(hidden) and sorted(covered[1::2]) == hidden
     run[first:first + 2 * len(hidden)] = ["<covered>"]
-    assert [_calls(calls)[0], run] == [["rm", "-f", "k1-tv"], [
-        "run", "-d", "--rm", "--name", "k1-tv", "--log-opt", "max-size=5m", "--log-opt", "max-file=2",
+    assert [_calls(calls)[0], run] == [["rm", "-f", "unos-kiosk"], [
+        "run", "-d", "--rm", "--name", "unos-kiosk", "--log-opt", "max-size=5m", "--log-opt", "max-file=2",
         "--ulimit", "core=0", "--shm-size", "256m",
         # the K1's display, the GPU's primary node read-only and its render node, the VPU, the DMA heaps
         "--device", f"{by_path}/platform-*display-subsystem-hdmi-card",
@@ -1095,8 +1095,8 @@ def test_start_runs_the_container_with_exactly_these_arguments(fake_host, media_
         "-v", "/run/udev:/run/udev:ro", "-v", f"{data}:/data", "-v", f"{media_root}:/media:ro",
         # WebKit's sandbox is off, as Cog on DRM needs (ADR-0510); no port, no privilege
         "-e", "WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1",
-        # the LAN whose shares k1-media.py searches (ADR-0512)
-        "-e", "K1_TV_LAN=192.0.2.5/24", "k1/cog:latest"]]
+        # the LAN whose shares kiosk-media.py searches (ADR-0512)
+        "-e", "UNOS_KIOSK_LAN=192.0.2.5/24", "unos-kiosk:latest"]]
 
 
 @pytest.mark.skipif(RK3588 or PC, reason=NOT_K1)
@@ -1107,7 +1107,7 @@ def test_a_hidden_folder_that_cannot_be_hidden_stops_the_start(fake_host, media_
     done = _start(env, media_root, media_root / "data")
 
     assert done.returncode == 1 and _calls(calls) == []
-    assert done.stderr == f"k1-tv: cannot hide {media_root}/data/.odd:name\n"
+    assert done.stderr == f"unos-kiosk: cannot hide {media_root}/data/.odd:name\n"
 
 
 @pytest.mark.skipif(RK3588 or PC, reason=NOT_K1)
@@ -1117,7 +1117,7 @@ def test_a_walk_of_the_pools_that_fails_stops_the_start(fake_host, tmp_path):
     done = _start(env, tmp_path / "no-pools", tmp_path / "data")
 
     assert done.returncode == 1 and _calls(calls) == []
-    assert done.stderr.endswith("k1-tv: cannot list the folders to hide\n")
+    assert done.stderr.endswith("unos-kiosk: cannot list the folders to hide\n")
 
 
 @pytest.mark.skipif(RK3588 or PC, reason=NOT_K1)
@@ -1144,15 +1144,15 @@ def test_a_host_without_a_default_route_passes_no_lan(fake_host, media_root, tmp
 
     assert done.returncode == 0, done.stdout + done.stderr
     run = _calls(calls)[1]
-    assert run[-3:] == ["-e", "K1_TV_LAN=", "k1/cog:latest"]
+    assert run[-3:] == ["-e", "UNOS_KIOSK_LAN=", "unos-kiosk:latest"]
 
 
 def test_the_container_gives_the_lan_to_the_media_server():
-    # k1-tv.sh, the container's loop, starts k1-media.py with the LAN that the host passed.
-    loop = (TV / "k1-tv.sh").read_text()
+    # unos-kiosk.sh, the container's loop, starts kiosk-media.py with the LAN that the host passed.
+    loop = (TV / "unos-kiosk.sh").read_text()
 
-    assert re.findall(r"^python3 /usr/local/bin/k1-media\.py .*$", loop, re.M) == [
-        'python3 /usr/local/bin/k1-media.py --root /media --lan "${K1_TV_LAN:-}" &']
+    assert re.findall(r"^python3 /usr/local/bin/kiosk-media\.py .*$", loop, re.M) == [
+        'python3 /usr/local/bin/kiosk-media.py --root /media --lan "${UNOS_KIOSK_LAN:-}" &']
 
 
 @pytest.mark.parametrize("sound, expected", [
@@ -1165,8 +1165,8 @@ def test_the_container_gives_the_lan_to_the_media_server():
                   ("card", "vc4hdmi1")]),
 ])
 def test_the_sound_goes_to_the_card_and_device_that_the_host_names(tmp_path, sound, expected):
-    # k1-tv.sh's choice, run against a copy of the image's asound.conf
-    choice = re.search(r'^if \[ -n "\$\{K1_TV_SOUND:-\}" \]; then\n.*?^fi\n', (TV / "k1-tv.sh").read_text(), re.M | re.S)
+    # unos-kiosk.sh's choice, run against a copy of the image's asound.conf
+    choice = re.search(r'^if \[ -n "\$\{UNOS_KIOSK_SOUND:-\}" \]; then\n.*?^fi\n', (TV / "unos-kiosk.sh").read_text(), re.M | re.S)
     assert choice
     conf = tmp_path / "asound.conf"
     shutil.copy(TV / "asound.conf", conf)
@@ -1174,7 +1174,7 @@ def test_the_sound_goes_to_the_card_and_device_that_the_host_names(tmp_path, sou
     # -i with a suffix: GNU sed's in the image, and BSD sed's here on macOS
     choice_here = choice.group(0).replace("/etc/asound.conf", str(conf)).replace("sed -i ", "sed -i.orig ")
     subprocess.run(["sh", "-c", choice_here], check=True, timeout=10,
-                   env={"PATH": os.environ["PATH"], **({"K1_TV_SOUND": sound} if sound else {})})
+                   env={"PATH": os.environ["PATH"], **({"UNOS_KIOSK_SOUND": sound} if sound else {})})
 
     text = conf.read_text()
     assert re.findall(r"^\s*(pcm|ctl)\.!default \{$", text, re.M) == ["pcm", "ctl"]
@@ -1220,9 +1220,9 @@ B: REL=1140
     ([_KEYBOARD, _WHEEL_ONLY], ""),
 ])
 def test_cogs_cursor_is_on_with_a_mouse_and_an_hdmi_ports_cec_is_no_mouse(tmp_path, devices, cursor):
-    # k1-tv.sh's choice of the cursor, against a copy of /proc/bus/input/devices (ADR-0521)
+    # unos-kiosk.sh's choice of the cursor, against a copy of /proc/bus/input/devices (ADR-0521)
     choice = re.search(r"^if awk .*?/proc/bus/input/devices; then export COG_PLATFORM_DRM_CURSOR=1; fi\n",
-                       (TV / "k1-tv.sh").read_text(), re.M | re.S)
+                       (TV / "unos-kiosk.sh").read_text(), re.M | re.S)
     assert choice
     listing = tmp_path / "devices"
     listing.write_text("\n".join(devices))
@@ -1262,10 +1262,10 @@ _BEFORE_SKYLAKE = {
 ])
 def test_an_intel_gpu_before_skylake_gets_the_gles_renderer_8_bit_frames_1080p_i965_and_no_vp9(
         tmp_path, gpus, chosen):
-    # k1-tv.sh's choice, against a fake /sys/class/drm with its connectors (ADR-0525): such a GPU
+    # unos-kiosk.sh's choice, against a fake /sys/class/drm with its connectors (ADR-0525): such a GPU
     # cannot scan out the Y-tiled buffers that Cog's modeset renderer hands it, a 10-bit frame
     # underran its display, and Intel's media driver does not know it.
-    loop = (TV / "k1-tv.sh").read_text()
+    loop = (TV / "unos-kiosk.sh").read_text()
     choice = re.search(r"^for gpu in /sys/class/drm/card\[0-9\]\*/device; do\n.*?^done\n", loop, re.M | re.S)
     assert choice
     assert choice.end() < loop.index("\nwhile :; do\n")  # before Cog starts
@@ -1300,13 +1300,13 @@ def test_the_pcs_image_has_intels_va_driver_of_gpus_before_skylake_too():
     assert {"intel-media-va-driver", "i965-va-driver"} <= set(packages.split())
 
 
-def test_k1_keys_takes_no_rc_core_device_for_a_mouse(tmp_path):
+def test_kiosk_keys_takes_no_rc_core_device_for_a_mouse(tmp_path):
     # An HDMI port's CEC (a Raspberry Pi's) or an IR receiver claims X and Y for a remote's mouse keys:
-    # k1-keys.py would move Cog's cursor through it (ADR-0521). Its is_rc, run against a fake sysfs.
-    tree = ast.parse((TV / "k1-keys.py").read_text())
+    # kiosk-keys.py would move Cog's cursor through it (ADR-0521). Its is_rc, run against a fake sysfs.
+    tree = ast.parse((TV / "kiosk-keys.py").read_text())
     (function,) = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == "is_rc"]
     scope: dict = {"os": os}
-    exec(compile(ast.Module(body=[function], type_ignores=[]), "k1-keys.py", "exec"), scope)
+    exec(compile(ast.Module(body=[function], type_ignores=[]), "kiosk-keys.py", "exec"), scope)
     sysfs = tmp_path / "class" / "input"
     for event, device in [("event2", "devices/platform/soc/fef00700.hdmi/rc/rc0/input2"),
                           ("event7", "devices/virtual/misc/uhid/0005:1D5A:C094.0002/input/input7")]:
@@ -1328,7 +1328,7 @@ def test_the_rk3588_gets_its_own_device_nodes():
     assert re.findall(r'--device ("[^"]*"|\S+)', rk3588) == [
         '"$(readlink -f $BY/platform-display-subsystem-card)"', '"$(readlink -f $BY/platform-display-subsystem-render)"',
         "/dev/mali0", "/dev/mpp_service", "/dev/rga", "/dev/dma_heap"]
-    assert '-e K1_TV_SOUND=rockchiphdmi$((${port:-1} - 1))' in rk3588
+    assert '-e UNOS_KIOSK_SOUND=rockchiphdmi$((${port:-1} - 1))' in rk3588
 
 
 def test_a_pc_gets_its_gpus_nodes_its_sound_card_and_leaves_power_to_the_host():
@@ -1342,9 +1342,9 @@ def test_a_pc_gets_its_gpus_nodes_its_sound_card_and_leaves_power_to_the_host():
 
     assert commands == [
         'for n in "$BY"/pci-*; do set -- "$@" --device "$(readlink -f "$n")"; done',  # the display and render nodes
-        "sound=${K1_TV_PC_SOUND:-}",  # the card the PC names while it is there, else the HDMI of Intel's HD Audio
+        "sound=${UNOS_KIOSK_PC_SOUND:-}",  # the card the PC names while it is there, else the HDMI of Intel's HD Audio
         'grep -q "\\[${sound%%,*} *\\]" /proc/asound/cards 2>/dev/null || sound=PCH,3',
-        'set -- "$@" -e K1_TV_POWER=host -e K1_TV_SOUND="$sound"']
+        'set -- "$@" -e UNOS_KIOSK_POWER=host -e UNOS_KIOSK_SOUND="$sound"']
 
 
 @pytest.mark.skipif(RK3588, reason="the RK3588's branch comes first, where /dev/mpp_service is")
@@ -1375,7 +1375,7 @@ def test_a_raspberry_pi_gets_its_display_gpu_and_decoders_and_the_sound_of_its_p
               f'connected() {{ echo {shlex.quote(str(status))}; }} && start')
 
     done = subprocess.run(["bash", "-c", script, "test", str(HOST_SCRIPT)],
-                          env={**env, "K1_TV_MEDIA": str(media_root), "K1_TV_DATA": str(tmp_path / "data")},
+                          env={**env, "UNOS_KIOSK_MEDIA": str(media_root), "UNOS_KIOSK_DATA": str(tmp_path / "data")},
                           capture_output=True, text=True, timeout=30)
 
     assert done.returncode == 0, done.stdout + done.stderr
@@ -1384,9 +1384,9 @@ def test_a_raspberry_pi_gets_its_display_gpu_and_decoders_and_the_sound_of_its_p
         "--device", f"{by_path}/platform-fec00000.v3d-card", "--device", f"{by_path}/platform-fec00000.v3d-render",
         "--device", f"{by_path}/platform-gpu-card",
         "--device", "/dev/video10", "--device", "/dev/video19", "--device", "/dev/media0",
-        "-e", f"K1_TV_SOUND={card}"]
+        "-e", f"UNOS_KIOSK_SOUND={card}"]
     # Power turns the screen off, as on the boards: a Pi does not suspend.
-    assert "K1_TV_POWER=host" not in run
+    assert "UNOS_KIOSK_POWER=host" not in run
     assert hotplug.read_text() == f"{kept}\n"
     assert status.read_text() == "detect\n"
     assert done.stdout == ""
@@ -1416,18 +1416,18 @@ def test_a_raspberry_pi_keeps_no_port_connected_that_it_cannot(fake_host, media_
               f'VC4_HOTPLUG={shlex.quote(str(hotplug))} && connected() {{ echo {found}; }} && start')
 
     done = subprocess.run(["bash", "-c", script, "test", str(HOST_SCRIPT)],
-                          env={**env, "K1_TV_MEDIA": str(media_root), "K1_TV_DATA": str(tmp_path / "data")},
+                          env={**env, "UNOS_KIOSK_MEDIA": str(media_root), "UNOS_KIOSK_DATA": str(tmp_path / "data")},
                           capture_output=True, text=True, timeout=30)
 
     assert done.returncode == 0, done.stdout + done.stderr
-    assert "K1_TV_SOUND=vc4hdmi0" in _calls(calls)[1]
+    assert "UNOS_KIOSK_SOUND=vc4hdmi0" in _calls(calls)[1]
     assert done.stderr == ""
     assert status.read_text() == "connected\n"
     if case == "no parameter":
         assert not hotplug.exists() and done.stdout == ""
     else:
         assert hotplug.read_text() == "0\n"
-        assert done.stdout == ("k1-tv: cannot keep HDMI-A-1 connected\n" if case == "not root" else "")
+        assert done.stdout == ("unos-kiosk: cannot keep HDMI-A-1 connected\n" if case == "not root" else "")
 
 
 def _watch(tmp_path: Path, env: dict[str, str], overrides: str = "", sleeps: int = 60) -> tuple[str, list[str]]:
@@ -1457,7 +1457,7 @@ sleeps=0 slept=0
 watch
 '''
     done = subprocess.run(["bash", "-c", script, "test", str(HOST_SCRIPT)],
-                          env={**env, "K1_TV_DATA": str(tmp_path / "data")}, capture_output=True, text=True, timeout=60)
+                          env={**env, "UNOS_KIOSK_DATA": str(tmp_path / "data")}, capture_output=True, text=True, timeout=60)
     assert done.returncode == 0, done.stdout + done.stderr
     return done.stdout, did.read_text().splitlines() if did.exists() else []
 
@@ -1466,19 +1466,19 @@ SHOWN = 'connected() { echo /sys/class/drm/card1-HDMI-A-3/status; }'
 
 
 @pytest.mark.parametrize("variables, overrides, sleeps, did", [
-    # no display for K1_TV_SLEEP_AFTER, but not before WAKE_GRACE after the start or a wake
-    ({"K1_TV_SLEEP_AFTER": "15"}, "", 70, ["systemctl suspend at 1060", "systemctl suspend at 1120"]),
-    ({"K1_TV_SLEEP_AFTER": "15"}, SHOWN, 70, ["start at 1000"]),  # a display: no sleep
-    # nothing played and no key for K1_TV_IDLE_SLEEP
-    ({"K1_TV_IDLE_SLEEP": "100"}, SHOWN, 60, ["start at 1000", "systemctl suspend at 1100"]),
-    ({"K1_TV_IDLE_SLEEP": "100"}, SHOWN + "\nplaying() { true; }", 90, ["start at 1000"]),
-    # the last key or move of a remote (k1-keys.py touches /data/input), counted from its time
-    ({"K1_TV_IDLE_SLEEP": "100"}, SHOWN + "\nstat() { echo 1050; }", 90, ["start at 1000", "systemctl suspend at 1150"]),
+    # no display for UNOS_KIOSK_SLEEP_AFTER, but not before WAKE_GRACE after the start or a wake
+    ({"UNOS_KIOSK_SLEEP_AFTER": "15"}, "", 70, ["systemctl suspend at 1060", "systemctl suspend at 1120"]),
+    ({"UNOS_KIOSK_SLEEP_AFTER": "15"}, SHOWN, 70, ["start at 1000"]),  # a display: no sleep
+    # nothing played and no key for UNOS_KIOSK_IDLE_SLEEP
+    ({"UNOS_KIOSK_IDLE_SLEEP": "100"}, SHOWN, 60, ["start at 1000", "systemctl suspend at 1100"]),
+    ({"UNOS_KIOSK_IDLE_SLEEP": "100"}, SHOWN + "\nplaying() { true; }", 90, ["start at 1000"]),
+    # the last key or move of a remote (kiosk-keys.py touches /data/input), counted from its time
+    ({"UNOS_KIOSK_IDLE_SLEEP": "100"}, SHOWN + "\nstat() { echo 1050; }", 90, ["start at 1000", "systemctl suspend at 1150"]),
     # someone logged in, or a reboot due within 10 minutes: no sleep
-    ({"K1_TV_SLEEP_AFTER": "15"}, 'who() { echo "xuser pts/0"; }', 70, []),
-    ({"K1_TV_SLEEP_AFTER": "15"}, "reboot_soon() { true; }", 70, []),
+    ({"UNOS_KIOSK_SLEEP_AFTER": "15"}, 'who() { echo "xuser pts/0"; }', 70, []),
+    ({"UNOS_KIOSK_SLEEP_AFTER": "15"}, "reboot_soon() { true; }", 70, []),
     # a wake 20 s later, told by the clock's jump: the next suspend no sooner than 60 s after it
-    ({"K1_TV_SLEEP_AFTER": "15"}, 'systemctl() { echo "systemctl $* at $(cat "$CLOCK")" >> "$DID"; slept=20; }', 80,
+    ({"UNOS_KIOSK_SLEEP_AFTER": "15"}, 'systemctl() { echo "systemctl $* at $(cat "$CLOCK")" >> "$DID"; slept=20; }', 80,
      ["systemctl suspend at 1060", "systemctl suspend at 1142"]),
     # the boards set neither: they never sleep
     ({}, "", 120, []),
@@ -1499,7 +1499,7 @@ def test_stop_stops_the_container_and_never_fails(fake_host, exit_code):
     done = subprocess.run(["bash", str(HOST_SCRIPT), "stop"], env={**env, "DOCKER_EXIT": str(exit_code)},
                           capture_output=True, text=True, timeout=30)
 
-    assert (done.returncode, _calls(calls)) == (0, [["stop", "-t", "5", "k1-tv"]])
+    assert (done.returncode, _calls(calls)) == (0, [["stop", "-t", "5", "unos-kiosk"]])
 
 
 @pytest.mark.parametrize("args", [[], ["start"], ["extra"]])
@@ -1508,11 +1508,11 @@ def test_an_unknown_command_prints_the_usage(fake_host, args):
 
     done = subprocess.run(["bash", str(HOST_SCRIPT), *args], env=env, capture_output=True, text=True, timeout=30)
 
-    assert done.returncode == 2 and done.stderr == "usage: k1-tv console-off|console-on|watch|stop\n"
+    assert done.returncode == 2 and done.stderr == "usage: unos-kiosk console-off|console-on|watch|stop\n"
     assert _calls(calls) == []
 
 
-# k1-tv.service and 72-k1-tv-power.rules
+# unos-kiosk.service and 72-unos-kiosk-power.rules
 
 @pytest.mark.skipif(not shutil.which("perl"), reason="no perl here")
 @pytest.mark.parametrize("command, calls", [
@@ -1544,12 +1544,12 @@ def test_the_console_in_front_is_one_without_a_getty_and_its_keyboard_is_off_whi
 def test_the_unit_runs_the_installed_script_while_docker_runs():
     unit = configparser.ConfigParser(interpolation=None, strict=False)
     unit.optionxform = str  # type: ignore[assignment,method-assign]
-    unit.read_string((TV / "k1-tv.service").read_text())
+    unit.read_string((TV / "unos-kiosk.service").read_text())
 
     assert unit["Unit"]["Requires"] == "docker.service" and unit["Unit"]["After"] == "docker.service"
     service = unit["Service"]
     assert [service[key] for key in ("ExecStartPre", "ExecStart", "ExecStop", "ExecStopPost")] == [
-        f"/usr/local/sbin/k1-tv {command}" for command in ("console-off", "watch", "stop", "console-on")]
+        f"/usr/local/sbin/unos-kiosk {command}" for command in ("console-off", "watch", "stop", "console-on")]
     assert (service["Restart"], unit["Unit"]["StartLimitBurst"], unit["Install"]["WantedBy"]) == (
         "always", "5", "multi-user.target")
     commands = re.search(r"^case \$\{1:-\} in\n(.*?)^esac", HOST_SCRIPT.read_text(), re.M | re.S)
@@ -1561,30 +1561,30 @@ def test_the_power_rule_takes_the_power_switch_tag_from_usb_and_rc_core_input_de
     # A remote's or a keyboard's Power on USB, and one that comes through rc-core (an HDMI port's CEC,
     # a Raspberry Pi's, or an IR receiver), turns the screen off and never powers the host off
     # (ADR-0521); a board's own power button keeps the tag.
-    rules = [line for line in (TV / "k1-tv-power.rules").read_text().splitlines()
+    rules = [line for line in (TV / "unos-kiosk-power.rules").read_text().splitlines()
              if line.strip() and not line.startswith("#")]
 
     assert rules == [
-        'ACTION=="remove", GOTO="k1_tv_power_end"',
+        'ACTION=="remove", GOTO="unos_kiosk_power_end"',
         'SUBSYSTEM=="input", KERNEL=="event*", ENV{ID_BUS}=="usb", TAG-="power-switch"',
         'SUBSYSTEM=="input", KERNEL=="event*", SUBSYSTEMS=="rc", TAG-="power-switch"',
-        'LABEL="k1_tv_power_end"',
+        'LABEL="unos_kiosk_power_end"',
     ]
     # systemd's 70-power-switch.rules adds the tag, and udev reads the rules files in the order of
     # their names: the rule is installed under a name that sorts after it.
     installed = set(re.findall(r"/etc/udev/rules\.d/([\w.-]*power[\w.-]*\.rules)",  # not the PC's wake rule
-                               (TV / "k1-tv-power.rules").read_text() + HOST_SCRIPT.read_text()
+                               (TV / "unos-kiosk-power.rules").read_text() + HOST_SCRIPT.read_text()
                                + (TV / "AGENTS.md").read_text()))
-    assert installed == {"72-k1-tv-power.rules"} and sorted(["70-power-switch.rules", *installed])[0][:2] == "70"
+    assert installed == {"72-unos-kiosk-power.rules"} and sorted(["70-power-switch.rules", *installed])[0][:2] == "70"
 
 
 # The host files of the PC (tv/pc/) and of the Raspberry Pi (tv/pi/)
 
 @pytest.mark.parametrize("folder, names", [
-    ("pc", ["20auto-upgrades", "52k1-tv-unattended-upgrades", "72-k1-tv-pc-wakeup.rules", "90-k1-tv-panic.conf",
-            "k1-tv-grub.cfg", "k1-tv-local.conf", "k1-tv-pc-power.conf", "k1-tv-reboot-wake", "k1-tv-rtw88.conf",
-            "k1-tv-watchdog", "k1-tv-watchdog.service"]),
-    ("pi", ["k1-tv-local.conf"]),
+    ("pc", ["20auto-upgrades", "52unos-kiosk-unattended-upgrades", "72-unos-kiosk-pc-wakeup.rules", "90-unos-kiosk-panic.conf",
+            "unos-kiosk-grub.cfg", "unos-kiosk-local.conf", "unos-kiosk-pc-power.conf", "unos-kiosk-reboot-wake", "unos-kiosk-rtw88.conf",
+            "unos-kiosk-watchdog", "unos-kiosk-watchdog.service"]),
+    ("pi", ["unos-kiosk-local.conf"]),
 ])
 def test_each_host_file_says_where_it_is_installed_as_tv_agents_md_does(folder, names):
     agents = (TV / "AGENTS.md").read_text()
@@ -1595,24 +1595,24 @@ def test_each_host_file_says_where_it_is_installed_as_tv_agents_md_does(folder, 
         installed = re.findall(r"Installed as (/[\w./-]+?)[.,]?(?:\s|$)", f.read_text())
         assert len(installed) == 1, f.name
         assert f"{folder}/{f.name} {installed[0]}" in " ".join(agents.split()), f.name
-    for hook in ("k1-tv-reboot-wake", "k1-tv-watchdog") if folder == "pc" else ():  # systemd runs system-sleep's
+    for hook in ("unos-kiosk-reboot-wake", "unos-kiosk-watchdog") if folder == "pc" else ():  # systemd runs system-sleep's
         assert os.access(TV / folder / hook, os.X_OK), hook
 
 
 def test_the_pi_keeps_its_kiosks_data_and_videos_on_its_disk_and_never_sleeps():
     # A Pi has no pools, and cannot suspend: the host script's sleep timer stays off (ADR-0521).
     unit = configparser.ConfigParser(strict=False, interpolation=None)
-    unit.read_string((TV / "pi" / "k1-tv-local.conf").read_text())
+    unit.read_string((TV / "pi" / "unos-kiosk-local.conf").read_text())
     variables = dict(pair.split("=", 1) for line in unit["Service"]["Environment"].splitlines()
                      for pair in line.split())
 
-    assert variables == {"K1_TV_DATA": "/srv/k1-tv/data", "K1_TV_MEDIA": "/srv/k1-tv/videos"}
+    assert variables == {"UNOS_KIOSK_DATA": "/srv/unos-kiosk/data", "UNOS_KIOSK_MEDIA": "/srv/unos-kiosk/videos"}
 
 
 def test_the_pc_keeps_out_of_the_power_states_that_may_freeze_it():
     # ADR-0516: no CPU idle state below C1, no ASPM, no deep power saving of the Wi-Fi card
-    cmdline = re.findall(r'^GRUB_CMDLINE_LINUX_DEFAULT="(.*)"$', (TV / "pc" / "k1-tv-grub.cfg").read_text(), re.M)
-    options = re.findall(r"^options (.+)$", (TV / "pc" / "k1-tv-rtw88.conf").read_text(), re.M)
+    cmdline = re.findall(r'^GRUB_CMDLINE_LINUX_DEFAULT="(.*)"$', (TV / "pc" / "unos-kiosk-grub.cfg").read_text(), re.M)
+    options = re.findall(r"^options (.+)$", (TV / "pc" / "unos-kiosk-rtw88.conf").read_text(), re.M)
 
     assert len(cmdline) == 1
     assert {"fbcon=map:9", "intel_idle.max_cstate=1", "processor.max_cstate=1", "pcie_aspm.policy=performance"} <= set(
@@ -1640,13 +1640,13 @@ def test_the_pcs_watchdog_is_on_from_the_boot_and_off_during_a_suspend(tmp_path,
     if identity:
         device.write_text(identity + "\n")
     calls.touch()
-    hook = (TV / "pc" / "k1-tv-watchdog").read_text()
+    hook = (TV / "pc" / "unos-kiosk-watchdog").read_text()
     assert "/sys/class/watchdog/watchdog0/identity" in hook
     script = (f'modprobe() {{ echo "modprobe $*" >> "{calls}"; return {modprobe}; }}\n'
               f'busctl() {{ echo "busctl $*" >> "{calls}"; }}\n'
               + hook.replace("/sys/class/watchdog/watchdog0/identity", str(device)))
 
-    done = subprocess.run(["sh", "-c", script, "k1-tv-watchdog", argument, "suspend"], capture_output=True, text=True, timeout=60)
+    done = subprocess.run(["sh", "-c", script, "unos-kiosk-watchdog", argument, "suspend"], capture_output=True, text=True, timeout=60)
 
     assert calls.read_text().splitlines() == did
     assert (done.returncode == 0) == ok, done.stderr
@@ -1671,43 +1671,43 @@ def test_a_reboot_that_updates_need_happens_at_four_though_a_suspend_drops_it(tm
         flag.touch()
     rtc.touch()
     calls.touch()
-    hook = (TV / "pc" / "k1-tv-reboot-wake").read_text()
+    hook = (TV / "pc" / "unos-kiosk-reboot-wake").read_text()
     assert "/run/reboot-required" in hook and "/sys/class/rtc/rtc0/wakealarm" in hook
     script = (f'shutdown() {{ echo "shutdown $*" >> "{calls}"; }}\n'
               f'date() {{ case "$*" in "+%s") echo {now} ;; "-d 03:58 +%s") echo 50000 ;;\n'
               '  "-d tomorrow 03:58 +%s") echo 136400 ;; "-d @"*) echo "some day" ;; *) return 1 ;; esac; }\n'
               + hook.replace("/run/reboot-required", str(flag)).replace("> /sys/class/rtc/rtc0/wakealarm", f">> {rtc}"))
 
-    done = subprocess.run(["sh", "-c", script, "k1-tv-reboot-wake", argument, "suspend"], capture_output=True, text=True, timeout=60)
+    done = subprocess.run(["sh", "-c", script, "unos-kiosk-reboot-wake", argument, "suspend"], capture_output=True, text=True, timeout=60)
 
     assert done.returncode == 0 and not done.stderr, done.stderr
     assert rtc.read_text().split() == alarms
     assert calls.read_text().splitlines() == did
-    assert 'Automatic-Reboot-Time "04:00"' in (TV / "pc" / "52k1-tv-unattended-upgrades").read_text()
+    assert 'Automatic-Reboot-Time "04:00"' in (TV / "pc" / "52unos-kiosk-unattended-upgrades").read_text()
 
 
 def test_the_pcs_watchdog_starts_at_the_boot_and_a_panic_restarts_the_pc():
-    unit = (TV / "pc" / "k1-tv-watchdog.service").read_text().splitlines()
-    sysctl = (TV / "pc" / "90-k1-tv-panic.conf").read_text().splitlines()
+    unit = (TV / "pc" / "unos-kiosk-watchdog.service").read_text().splitlines()
+    sysctl = (TV / "pc" / "90-unos-kiosk-panic.conf").read_text().splitlines()
 
-    assert "ExecStart=/usr/lib/systemd/system-sleep/k1-tv-watchdog start" in unit
+    assert "ExecStart=/usr/lib/systemd/system-sleep/unos-kiosk-watchdog start" in unit
     assert "RemainAfterExit=yes" in unit and "WantedBy=multi-user.target" in unit
     assert [line for line in sysctl if not line.startswith("#")] == ["kernel.hardlockup_panic = 1", "kernel.panic = 10"]
 
 
 def test_the_pc_sleeps_after_ten_idle_minutes():
-    assert "K1_TV_SLEEP_AFTER=15 K1_TV_IDLE_SLEEP=600" in (TV / "pc" / "k1-tv-local.conf").read_text()
+    assert "UNOS_KIOSK_SLEEP_AFTER=15 UNOS_KIOSK_IDLE_SLEEP=600" in (TV / "pc" / "unos-kiosk-local.conf").read_text()
 
 
 def test_the_pcs_remote_keeps_its_power_key_for_logind_which_suspends_the_pc():
     logind = configparser.ConfigParser(interpolation=None)
     logind.optionxform = str  # type: ignore[assignment,method-assign]
-    logind.read_string((TV / "pc" / "k1-tv-pc-power.conf").read_text())
-    rules = [line for line in (TV / "pc" / "72-k1-tv-pc-wakeup.rules").read_text().splitlines()
+    logind.read_string((TV / "pc" / "unos-kiosk-pc-power.conf").read_text())
+    rules = [line for line in (TV / "pc" / "72-unos-kiosk-pc-wakeup.rules").read_text().splitlines()
              if line.strip() and not line.startswith("#")]
 
     assert dict(logind["Login"]) == {"HandlePowerKey": "suspend", "HandleSuspendKey": "suspend"}
-    assert rules[0] == 'ACTION!="add", GOTO="k1_tv_wakeup_end"' and rules[-1] == 'LABEL="k1_tv_wakeup_end"'
+    assert rules[0] == 'ACTION!="add", GOTO="unos_kiosk_wakeup_end"' and rules[-1] == 'LABEL="unos_kiosk_wakeup_end"'
     assert all(rule.endswith('TEST=="power/wakeup", ATTR{power/wakeup}="enabled"') for rule in rules[1:-1])
 
 
@@ -1741,11 +1741,11 @@ def test_every_image_copies_and_builds_the_same_kiosk_files():
     finals = {name: kiosk(_stages(name)[-1]) for name in RECIPES}
     assert all(final == finals["Dockerfile"] for final in finals.values()), finals
     assert all(native(name) == native("Dockerfile") for name in RECIPES)
-    assert finals["Dockerfile"][-1] == 'CMD ["sh", "/usr/local/bin/k1-tv.sh"]'
+    assert finals["Dockerfile"][-1] == 'CMD ["sh", "/usr/local/bin/unos-kiosk.sh"]'
 
 
 def test_every_image_installs_the_smb_client_of_the_network_shares():
-    # k1-media.py reads the network's shares through Debian's python3-smbc (ADR-0512).
+    # kiosk-media.py reads the network's shares through Debian's python3-smbc (ADR-0512).
     for name in RECIPES:
         installs = [step for step in _stages(name)[-1] if step.startswith("RUN apt-get update")]
         assert any(re.search(r"--no-install-recommends\b.* python3-smbc\b", step) for step in installs), name
@@ -1887,7 +1887,7 @@ def test_each_edit_of_a_fetched_file_is_checked_in_the_same_step(name, edited):
     assert found == edited
 
 
-# k1-tv.sh, the container's loop
+# unos-kiosk.sh, the container's loop
 
 def test_the_loop_ends_a_page_process_that_outlived_cog_before_it_starts_the_next(tmp_path):
     # A page's process that outlives a Cog that crashed holds the sound card, and once held the
@@ -1901,7 +1901,7 @@ def test_the_loop_ends_a_page_process_that_outlived_cog_before_it_starts_the_nex
                        "python3": "exit 0", "sleep": "exit 0"}.items():
         (bin_ / name).write_text(f"#!/bin/sh\n{body}\n")
         (bin_ / name).chmod(0o755)
-    loop = (TV / "k1-tv.sh").read_text().replace("/tmp/k1-tv", str(tmp_path / "run")).replace("=/data/", f"={tmp_path}/data/")
+    loop = (TV / "unos-kiosk.sh").read_text().replace("/tmp/unos-kiosk", str(tmp_path / "run")).replace("=/data/", f"={tmp_path}/data/")
 
     # kill 0 of the script's trap ends its process group: one of its own
     subprocess.run(["sh", "-c", loop], env={"PATH": f"{bin_}:{os.environ['PATH']}"}, capture_output=True,
@@ -1913,13 +1913,13 @@ def test_the_loop_ends_a_page_process_that_outlived_cog_before_it_starts_the_nex
     assert "--webprocess-failure=exit" in did[0].split() and did[0].endswith(" http://127.0.0.1:8090/")
 
 
-# k1audiosink.c, the audio sink of WebKit's player
+# kioskaudiosink.c, the audio sink of WebKit's player
 
 def test_the_pages_volume_leaves_the_remotes_level_alone():
     # playbin takes an element with GstStreamVolume in its audio sink (volume, pulsesink...) as its
     # own volume, and sets it to the page's video.volume: full loudness at the first video, whatever
     # the remote's level. alsasink and audioamplify have no such interface.
-    source = re.sub(r"/\*.*?\*/", "", (TV / "k1audiosink.c").read_text(), flags=re.DOTALL)
+    source = re.sub(r"/\*.*?\*/", "", (TV / "kioskaudiosink.c").read_text(), flags=re.DOTALL)
     made = re.findall(r'gst_element_factory_make(?:_full)?\s*\(\s*([^,)]+)', source)
     assert sorted(made) == ['"alsasink"', '"audioamplify"']
     assert re.search(r'g_object_set \(self->gain, "amplification", muted \? 0\.0 : v \* v \* v, NULL\);', source)
@@ -2283,7 +2283,7 @@ def test_an_elements_keyframes_are_its_own_mediasources():
 
 
 def test_a_video_that_is_no_media_source_is_left_alone():
-    # The kiosk's own player plays the pools' files from k1-media.py, not through a MediaSource.
+    # The kiosk's own player plays the pools' files from kiosk-media.py, not through a MediaSource.
     steps = [["element", "http://127.0.0.1:8090/v/a.mp4"], *_youtube()[1:2], *_youtube()[3:]]
     done = _seek([*steps, *_appends(2968.32, 2975.32), ["buffered", [[2968.34, 2981.5]]], ["seek", 2974]])
 
@@ -2292,16 +2292,16 @@ def test_a_video_that_is_no_media_source_is_left_alone():
 
 def test_only_the_raspberry_pis_image_seeks_youtube_to_keyframes():
     # Only the Pi's H.264 decoder is too slow to decode a fragment's frames up to a seek's time
-    # while YouTube appends the fragment again (ADR-0522): k1ext.c runs yt-seek.js in YouTube's main
-    # frame when K1_TV_KEYFRAME_SEEK is 1, which Dockerfile.bcm2711 alone sets.
+    # while YouTube appends the fragment again (ADR-0522): kioskext.c runs yt-seek.js in YouTube's main
+    # frame when UNOS_KIOSK_KEYFRAME_SEEK is 1, which Dockerfile.bcm2711 alone sets.
     for name in RECIPES:
         envs = [word for step in _stages(name)[-1] if step.startswith("ENV ") for word in step.split()[1:]]
-        assert ("K1_TV_KEYFRAME_SEEK=1" in envs) == (name == "Dockerfile.bcm2711"), name
-    source = (TV / "k1ext.c").read_text()
-    assert re.search(r'if \(g_strcmp0 \(g_getenv \("K1_TV_KEYFRAME_SEEK"\), "1"\) == 0\)\s*'
+        assert ("UNOS_KIOSK_KEYFRAME_SEEK=1" in envs) == (name == "Dockerfile.bcm2711"), name
+    source = (TV / "kioskext.c").read_text()
+    assert re.search(r'if \(g_strcmp0 \(g_getenv \("UNOS_KIOSK_KEYFRAME_SEEK"\), "1"\) == 0\)\s*'
                      r'seek_js = load \("yt-seek\.js"\);', source)
     main = re.search(r"if \(youtube && main\) \{(.*?)\}", source, flags=re.DOTALL)
-    assert main and 'run (ctx, seek_js, "k1-tv:yt-seek.js", uri);' in main.group(1)
+    assert main and 'run (ctx, seek_js, "unos-kiosk:yt-seek.js", uri);' in main.group(1)
     assert source.count("seek_js") == 3  # declared, loaded, run
 
 

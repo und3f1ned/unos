@@ -324,11 +324,11 @@ statistics database.
 
 **HDMI kiosk**: The menu of YouTube TV and of the videos of the pools and of the kiosk's network
 shares that a board, the kitchen's mini PC (ADR-0513) or a Raspberry Pi 400 (ADR-0521) shows on
-its HDMI display while one is connected, instead of the OS console: Cog on DRM in the container `k1-tv`, started by the host's
-`k1-tv.service` and driven by a BLE air-mouse remote, built from `tv/`. No image of it is
+its HDMI display while one is connected, instead of the OS console: Cog on DRM in the container `unos-kiosk`, started by the host's
+`unos-kiosk.service` and driven by a BLE air-mouse remote, built from `tv/`. No image of it is
 published: an update of UNOS builds it on a host that runs it (ADR-0510, ADR-0520). Avoid: TV app, media center, kiosk mode (a browser's).
 
-**Kiosk image**: The image `k1/cog:latest` that a host of the kiosk builds from `tv/`: the BPI-F3
+**Kiosk image**: The image `unos-kiosk:latest` that a host of the kiosk builds from `tv/`: the BPI-F3
 from `tv/Dockerfile`, the BPI-W3 from `tv/Dockerfile.rk3588`, the kitchen PC from
 `tv/Dockerfile.x86`, a Raspberry Pi 4 from `tv/Dockerfile.bcm2711`, all with the same kiosk files
 (ADR-0510, ADR-0513, ADR-0521). Avoid: Cog image.
@@ -343,7 +343,7 @@ without a display, or with nothing played and no key of the remote, never while 
 in or a reboot is due; a key of the remote wakes the PC (ADR-0513). The boards never sleep. Avoid:
 screen off (the kiosk's own state), standby.
 
-**Screen off**: The HDMI kiosk's state after the remote's Power: Cog ends and `k1-blank` holds the
+**Screen off**: The HDMI kiosk's state after the remote's Power: Cog ends and `kiosk-blank` holds the
 display with every CRTC off, so that the display can sleep, until any key turns it on again at the
 menu. The NAS keeps running (ADR-0510). Avoid: standby, power off (of the NAS).
 
