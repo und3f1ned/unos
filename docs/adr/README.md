@@ -79,6 +79,7 @@ and this index, and `make check-fast` runs it.
 | [0468](0468-the-pages-slowest-reads-ask-docker-once-and-run-the-host-reads-that-do-not-depend-on-each-other-at-once.md) | The pages' slowest reads ask Docker for its lists and run the host reads that do not depend on each other at once | superseded by [0478](0478-the-pages-slowest-reads-ask-docker-only-for-the-images-they-show-and-run-the-host-reads-that-do-not-depend-on-each-other-at-once.md) | 2026-11-23 |
 | [0478](0478-the-pages-slowest-reads-ask-docker-only-for-the-images-they-show-and-run-the-host-reads-that-do-not-depend-on-each-other-at-once.md) | The pages' slowest reads ask Docker only for the images they show and run the host reads that do not depend on each other at once | superseded by [0495](0495-the-pages-slowest-reads-start-no-samba-tool-while-passdb-is-unchanged-and-run-the-host-reads-that-do-not-depend-on-each-other-at-once.md) | 2026-11-23 |
 | [0495](0495-the-pages-slowest-reads-start-no-samba-tool-while-passdb-is-unchanged-and-run-the-host-reads-that-do-not-depend-on-each-other-at-once.md) | The pages' slowest reads start no Samba tool while passdb is unchanged, ask Docker only for the images they show and run the host reads that do not depend on each other at once | accepted | 2026-11-24 |
+| [0528](0528-fastapi-stays-at-0-165-1-until-the-hang-of-0-168-0-at-the-lifespans-shutdown-is-understood.md) | FastAPI stays at 0.165.1 until the hang of 0.168.0 at the lifespan's shutdown is understood | accepted | 2026-12-20 |
 
 ## Security
 

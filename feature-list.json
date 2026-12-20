@@ -6397,6 +6397,25 @@
         "ADR-0526"
       ],
       "notes": "Decided by the owner on 2026-12-20 (ADR-0527): install.sh installs it, a release publishes all images but the K1's, the data always on the system disk. The W3 and the F3 keep their data on the pool through their own local.conf, written when they move to ADR-0526's names; the kitchen PC's own local.conf gets UNOS_KIOSK_POWER=host then. Step 4 can be checked only at the first release that has the job."
+    },
+    {
+      "id": "architecture.fastapi-lifespan-hang",
+      "category": "architecture",
+      "description": "The supervisor's lifespan shuts down every time with FastAPI 0.168.0 or later: the cause of the hang that ADR-0528 found is fixed, and FastAPI moves to its newest release",
+      "steps": [
+        "A test hangs at the lifespan's shutdown with FastAPI 0.168.0 every time, or in a loop of runs, and passes after the fix",
+        "make test TESTS='tests/test_pool_persistence.py::TestLifespanRunsReconcile tests/test_lifespan.py' passes 50 times in a row with the newest FastAPI",
+        "supervisor/requirements.txt names the newest FastAPI, and make check passes"
+      ],
+      "verified_by": [
+        "supervisor/tests/test_lifespan.py",
+        "supervisor/tests/test_pool_persistence.py"
+      ],
+      "passes": false,
+      "adr": [
+        "ADR-0528"
+      ],
+      "notes": "Found on 2026-12-20 with the dependency update of that day (ADR-0528): 3 hangs in 28 runs with 0.168.0, none in 30 with 0.165.1. The TestClient waits in wait_shutdown while the event loop is idle. FastAPI 0.168.0 wraps the app's lifespan in _merge_lifespan_context with the router's _lifespan_dependencies."
     }
   ]
 }
