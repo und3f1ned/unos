@@ -7,9 +7,9 @@
 #    listed, so that WebKit reports none and YouTube serves VP9, which the GPU decodes.
 #  - a GPU before Skylake (Gen6 to Gen8, such as a Celeron N3160's HD 400): VA-API on i965, Cog's
 #    GLES renderer at 1080p at most, and no VP9 decoder, so that YouTube serves H.264 (k1-tv.sh,
-#    ADR-0524);
+#    ADR-0525);
 #  - Cog's cursor on the display's CRTC (cog-drm-pi-cursor.patch): a Braswell's HDMI port D is on
-#    pipe C, and the first cursor plane is pipe A's (ADR-0524).
+#    pipe C, and the first cursor plane is pipe A's (ADR-0525).
 # The base images are pinned by tag and digest (ADR-0305).
 
 # The same as Dockerfile's: k1-tv's web process extension, audio sink and k1-blank.
@@ -62,7 +62,7 @@ RUN apt-get update \
 COPY --from=cog /src/cog/build/platform/drm/libcogplatform-drm.so /usr/lib/x86_64-linux-gnu/cog/modules/
 
 # The va decoders at the top rank, the software ones below them, and no AV1 decoder (above).
-# Intel's media driver, but i965 for a GPU before Skylake, which k1-tv.sh picks (ADR-0524).
+# Intel's media driver, but i965 for a GPU before Skylake, which k1-tv.sh picks (ADR-0525).
 ENV GST_PLUGIN_PATH=/usr/local/lib/k1-tv/gst \
     GST_PLUGIN_FEATURE_RANK=vah264dec:MAX,vah265dec:MAX,vavp9dec:MAX,vaav1dec:NONE,avdec_av1:NONE,dav1ddec:NONE,av1dec:NONE,avdec_h264:MARGINAL,avdec_h265:MARGINAL,avdec_vp9:MARGINAL,vp9dec:MARGINAL \
     LIBVA_DRIVER_NAME=iHD \

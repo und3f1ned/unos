@@ -5,7 +5,7 @@ area: device
 decided-by: agent
 ---
 
-# ADR-0524: On an Intel GPU before Skylake, the kiosk draws with Cog's GLES renderer in 8-bit colour at 1080p and decodes H.264 on i965
+# ADR-0525: On an Intel GPU before Skylake, the kiosk draws with Cog's GLES renderer in 8-bit colour at 1080p and decodes H.264 on i965
 
 ## Context
 

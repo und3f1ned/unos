@@ -516,6 +516,7 @@ and this index, and `make check-fast` runs it.
 | [0507](0507-the-supervisor-image-upgrades-its-bases-debian-packages-before-its-installs.md) | The supervisor's image upgrades its base's Debian packages before its installs | accepted | 2026-11-28 |
 | [0517](0517-the-web-uis-image-upgrades-its-bases-alpine-packages.md) | The web UI's image upgrades its base's Alpine packages | accepted | 2026-12-12 |
 | [0520](0520-an-update-of-unos-builds-the-hdmi-kiosk-on-the-hosts-that-run-it-and-no-kiosk-image-is-published.md) | An update of UNOS builds the HDMI kiosk on the hosts that run it, and no kiosk image is published | accepted | 2026-12-13 |
+| [0524](0524-a-coral-edge-tpu-on-pcie-gets-its-driver-from-install-sh-through-dkms.md) | A Coral Edge TPU on PCIe gets its driver from install.sh through DKMS, with UNOS's change for kernels from 6.12 on | accepted | 2026-12-19 |
 
 ## Device
 
@@ -566,7 +567,7 @@ and this index, and `make check-fast` runs it.
 | [0521](0521-the-kiosk-also-runs-on-a-raspberry-pi-4-from-dockerfile-bcm2711-with-the-pis-own-decoders.md) | The kiosk also runs on a Raspberry Pi 4, from Dockerfile.bcm2711, with the Pi's own decoders | accepted | 2026-12-18 |
 | [0522](0522-on-a-raspberry-pi-a-seek-in-youtube-lands-on-a-keyframe.md) | On a Raspberry Pi, a seek in YouTube lands on a keyframe | accepted | 2026-12-19 |
 | [0523](0523-on-a-raspberry-pi-the-kiosks-hdmi-port-stays-connected-and-its-hot-plug-is-ignored.md) | On a Raspberry Pi, the kiosk's HDMI port stays connected and its hot plug is ignored | accepted | 2026-12-19 |
-| [0524](0524-on-an-intel-gpu-before-skylake-the-kiosk-draws-with-cogs-gles-renderer-in-8-bit-colour-at-1080p-and-decodes-h264-on-i965.md) | On an Intel GPU before Skylake, the kiosk draws with Cog's GLES renderer in 8-bit colour at 1080p and decodes H.264 on i965 | accepted | 2026-12-19 |
+| [0525](0525-on-an-intel-gpu-before-skylake-the-kiosk-draws-with-cogs-gles-renderer-in-8-bit-colour-at-1080p-and-decodes-h264-on-i965.md) | On an Intel GPU before Skylake, the kiosk draws with Cog's GLES renderer in 8-bit colour at 1080p and decodes H.264 on i965 | accepted | 2026-12-19 |
 
 ## Testing
 

@@ -25,7 +25,7 @@
 - k1-tv.sh's loop runs in a shell whose cog and pkill only write down their calls, its choice of
   the sound card against a copy of asound.conf, its choice of Cog's cursor against copies of
   /proc/bus/input/devices, and its settings of an Intel GPU before Skylake against a fake
-  /sys/class/drm (ADR-0524); k1-keys.py's is_rc runs against a fake sysfs.
+  /sys/class/drm (ADR-0525); k1-keys.py's is_rc runs against a fake sysfs.
 - k1audiosink.c is read as text: the remote's level is on an element that playbin does not take
   for the page's volume.
 - yt-keys.js's answers to YouTube's capability queries, HDR's refused, run with node, in a stand-in
@@ -1262,7 +1262,7 @@ _BEFORE_SKYLAKE = {
 ])
 def test_an_intel_gpu_before_skylake_gets_the_gles_renderer_8_bit_frames_1080p_i965_and_no_vp9(
         tmp_path, gpus, chosen):
-    # k1-tv.sh's choice, against a fake /sys/class/drm with its connectors (ADR-0524): such a GPU
+    # k1-tv.sh's choice, against a fake /sys/class/drm with its connectors (ADR-0525): such a GPU
     # cannot scan out the Y-tiled buffers that Cog's modeset renderer hands it, a 10-bit frame
     # underran its display, and Intel's media driver does not know it.
     loop = (TV / "k1-tv.sh").read_text()
@@ -1294,7 +1294,7 @@ def test_an_intel_gpu_before_skylake_gets_the_gles_renderer_8_bit_frames_1080p_i
 
 
 def test_the_pcs_image_has_intels_va_driver_of_gpus_before_skylake_too():
-    # i965 for a GPU before Skylake (ADR-0524), Intel's media driver for the others (ADR-0513)
+    # i965 for a GPU before Skylake (ADR-0525), Intel's media driver for the others (ADR-0513)
     packages = " ".join(step for step in _stages("Dockerfile.x86")[-1] if step.startswith("RUN "))
 
     assert {"intel-media-va-driver", "i965-va-driver"} <= set(packages.split())
@@ -1777,7 +1777,7 @@ COG = ("https://github.com/Igalia/cog", "COG_COMMIT")
      [COG, ("https://github.com/nyanmisaka/rk-mirrors", "GST_RK_COMMIT"), ("https://github.com/rockchip-linux/mpp", "MPP_COMMIT")],
      ["cog-drm-rk3588.patch", "cog-drm-buffers.patch"]),
     # the PC's Cog: the RK3588's patch for connectors without modes, i915's cursor size, the
-    # frames' buffers, and its cursor on the display's CRTC (a Braswell's HDMI is on pipe C, ADR-0524)
+    # frames' buffers, and its cursor on the display's CRTC (a Braswell's HDMI is on pipe C, ADR-0525)
     ("Dockerfile.x86", {"COG_COMMIT"}, [COG],
      ["cog-drm-rk3588.patch", "cog-drm-x86-cursor.patch", "cog-drm-buffers.patch", "cog-drm-pi-cursor.patch"]),
     # the Raspberry Pi's Cog: the PC's patches but i915's cursor size, and its cursor on the display's

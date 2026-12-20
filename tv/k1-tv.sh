@@ -33,7 +33,7 @@ EOF
     *) sed -i "s/card sndhdmi/card $card/; s/device 0/device $dev/" /etc/asound.conf ;;
   esac
 fi
-# An Intel GPU before Skylake (Gen9), such as a Celeron N3160's HD 400 (ADR-0524): its display
+# An Intel GPU before Skylake (Gen9), such as a Celeron N3160's HD 400 (ADR-0525): its display
 # cannot scan out the Y-tiled buffers that WebKit draws into, which Cog's modeset renderer hands it
 # (no frame buffer, a black screen), and Intel's media driver does not know it. Cog's GLES renderer
 # then, in 8-bit colour (Mesa's first config is 10-bit, whose frames underran the display, black until

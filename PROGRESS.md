@@ -7,7 +7,10 @@ significant step. Features and their state live in `feature-list.json`, decision
 ## Now
 
 - On 2026-12-20 (Log): the HDMI kiosk shows and plays on a PC with an Intel GPU before Skylake,
-  `device.kiosk-old-intel` with ADR-0524, checked on the owner's spare Celeron N3160 board.
+  `device.kiosk-old-intel` with ADR-0525, checked on the owner's spare Celeron N3160 board.
+- On 2026-12-19 (Log): `install.sh` installs the driver of a Coral Edge TPU on PCIe where it finds one
+  without a driver, `deploy.coral-pcie-driver` with ADR-0524, checked on the owner's GA-N3160TN with a
+  second run and a reboot. Secure Boot on is checked by the tests only.
 - On 2026-12-19 (Log): the Raspberry Pi's kiosk no longer loses its sound when the TV comes on,
   `device.kiosk-pi400-hotplug` with ADR-0523: vc4 keeps the display's port connected until a boot.
 - On 2026-12-19 (Log): YouTube on the Raspberry Pi 400 plays a video resumed where another device left
@@ -912,7 +915,7 @@ Open owner actions:
 
 ## Log
 
-### 2026-12-20: The HDMI kiosk on a PC with an Intel GPU before Skylake (device.kiosk-old-intel, ADR-0524)
+### 2026-12-20: The HDMI kiosk on a PC with an Intel GPU before Skylake (device.kiosk-old-intel, ADR-0525)
 
 - The owner's spare board, a Gigabyte GA-N3160TN (Celeron N3160, HD 400, a Braswell of Gen8), was to run
   the kiosk beside a Coral and Frigate. The PC's image showed a black screen there. Cog's modeset renderer
@@ -944,6 +947,40 @@ Open owner actions:
   detections only. YouTube dropped no frame at any count, and the video engine stayed under 20 % busy.
   The CPU was the limit: with a person in view on every camera half the time, Frigate skipped no frame
   at 2 cameras and up to half of them at 8 (CPU 93 %, the cores at 80 C).
+### 2026-12-19: install.sh installs the driver of a Coral Edge TPU on PCIe (deploy.coral-pcie-driver, ADR-0524)
+
+- The owner's decisions: `install.sh` installs the driver of a Coral on PCIe, so that Frigate of the
+  App Store detects on it; for x86 CPUs without AVX only documentation. `install_coral_driver`, after
+  `configure_spacemit_k1`, acts on a Coral (sysfs, `1ac1:089a`) with no driver bound that `modprobe
+  apex` does not bind: `dkms`, `gcc` and the headers of each installed `linux-image-*` package in its
+  version, then GitHub's archive of Google's gasket-driver 5815ee39 checked by SHA-256, UNOS's patch for
+  6.12 and 6.13, `/usr/src/gasket-1.0-unos1` with a `dkms.conf` without `REMAKE_INITRD`, `dkms install`
+  for each kernel with headers, `modprobe apex`. Every failure is a warning that the end repeats;
+  Secure Boot on names the MOK enrolment. `uninstall.sh` keeps the driver and names its removal.
+  `docs/INSTALL.md` has the Coral and the CPUs without AVX, GLOSSARY.md the Coral driver.
+- Tests: `TestCoralDriver` (29 cases, fakes of apt, dpkg, dkms, modprobe and sysfs, the host's tar and
+  patch on the sandbox's files), the uninstall completion and the guide. `make check` passed.
+- The review in a fresh context found three bugs, all fixed: Coral's `gasket-dkms`, whose postinst
+  fails from 6.12 on, stays half-configured and was not recognised (now any state but removed); the
+  headers meta package came only from an image that depends on the running kernel's, which missed a
+  kernel update waiting for its reboot and took a backports kernel's meta from the main archive (now
+  the headers of each installed image package); Armbian's headers came in the sources' newest version
+  (now the image's). Also fixed: `udevadm settle` no longer stops the installation, a failed build for
+  another kernel names its `dkms install`, a source folder left without `dkms.conf` is made again, the
+  version rule of `GASKET_VERSION`, the checksum's remedy, INSTALL.md's folder of the modules, a
+  CHANGELOG entry and a note on the Raspberry Pi 5 (not checked).
+- The device check on the GA-N3160TN (Debian 13.8, kernel 6.12.122, Secure Boot off, UNOS v0.1.5),
+  not the dev device: the hand-built `gasket-dkms` 1.0-18 was removed first by the owner's side, and
+  the board rebooted, since gasket would not unload. The branch's `install.sh` ran in 1 min 54 s, exit
+  0: it added the headers of the older kernel 6.12.117, still installed, built `gasket/1.0-unos1` for
+  6.12.122 and 6.12.117, signed with DKMS's key, and loaded it: `/dev/apex_0` (root's, 0600), status
+  ALIVE, 52 C; no initramfs was made. The run wrote 307 MiB to the SSD, most of it the headers, the
+  builds and apt's lists. A second run: 30 s, "it has a driver", the same `dkms status` and no new
+  file in `/usr/src`, `/var/lib/dkms`, `/lib/modules` or `/etc/apt`; the rest of `install.sh` wrote
+  100 MiB (apt's lists and the release images' pull). After a reboot (the owner's yes) udev loaded
+  apex by itself: `/dev/apex_0` ALIVE, `unos` active, health 200 over HTTP and HTTPS.
+- Not checked on a host: Secure Boot on and the MOK enrolment, Ubuntu, ARM64 boards and Armbian's
+  headers.
 
 ### 2026-12-19: the Raspberry Pi's kiosk keeps its sound when the TV comes on (device.kiosk-pi400-hotplug, ADR-0523)
 
