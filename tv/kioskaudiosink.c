@@ -3,7 +3,7 @@
  * set time after its timestamps: the pictures reach the screen later than the sound
  * reaches HDMI, and the delay evens that out. The delay, in milliseconds, is in
  * /data/audio-delay-ms (the host's unos-kiosk/data), read for each new player, so a
- * change applies to the next video; without the file it is KIOSK_AUDIO_DELAY_MS, or 100.
+ * change applies to the next video; without the file it is UNOS_KIOSK_AUDIO_DELAY_MS, or 100.
  * A negative delay plays the sound earlier. WebKit sets ts-offset on its audio sink
  * too: that is added to the delay.
  * Before alsasink, the remote's volume: /tmp/unos-kiosk/volume ("level muted", the level 0 to
@@ -41,7 +41,7 @@ static GstStaticPadTemplate sink_template =
 static gint64
 delay_ms (void)
 {
-    const char *env = g_getenv ("KIOSK_AUDIO_DELAY_MS");
+    const char *env = g_getenv ("UNOS_KIOSK_AUDIO_DELAY_MS");
     gint64 ms = env ? g_ascii_strtoll (env, NULL, 10) : DEFAULT_DELAY_MS;
     char *text;
 

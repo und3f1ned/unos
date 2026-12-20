@@ -303,7 +303,8 @@ manager, encrypted backup uploads, health checks, CI checks).
   `/mnt/pools/data/apps/unos-kiosk/data` on a board and `/srv/unos-kiosk` on a PC or a
   Raspberry Pi, and the unit of its update `unos-kiosk-update-<time>`. A host that runs the
   kiosk as `k1-tv` moves to the new names once, by hand, with ADR-0526's steps; until then an
-  update of UNOS leaves its kiosk as it is. The Containers page no longer lists the kiosk.
+  update of UNOS leaves its kiosk as it is. The Containers page no longer lists the kiosk, and
+  `uninstall.sh` removes it, its data on a pool kept.
 - **An update of UNOS brings the HDMI kiosk with it** (ADR-0520): on a host that runs the kiosk,
   `update.sh`, and so System → Updates, ends by starting the new `deploy/kiosk.sh apply` in the unit
   `unos-kiosk-update-<time>`. When the release changed `tv/`, it builds the kiosk image on the host while

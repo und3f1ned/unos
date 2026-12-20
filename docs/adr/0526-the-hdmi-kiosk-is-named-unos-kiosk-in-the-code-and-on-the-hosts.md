@@ -55,7 +55,8 @@ The kiosk's names in the code and on the hosts change as follows:
   `kiosk.sh apply` stops with "this host has no HDMI kiosk".
 - Each host that runs the kiosk moves to the new names once, by hand, as root (ADR-0207: no code of
   the repository moves old names). With the checkout of a commit that has this ADR:
-  1. `systemctl disable --now k1-tv`, then `docker rm -f k1-tv`;
+  1. `systemctl disable --now k1-tv`, then `docker rm -f k1-tv`; on a PC also
+     `systemctl disable --now k1-tv-watchdog`;
   2. remove `/etc/systemd/system/k1-tv.service`, `/usr/local/sbin/k1-tv`,
      `/etc/udev/rules.d/72-k1-tv-power.rules` and, on a PC, the old paths of the files of `tv/pc/`;
   3. move the data: a board's `/mnt/pools/data/apps/k1-cog` to `apps/unos-kiosk`, a PC's or Pi's
@@ -64,8 +65,17 @@ The kiosk's names in the code and on the hosts change as follows:
      `UNOS_KIOSK_` and `/srv/k1-tv` into `/srv/unos-kiosk` in its `local.conf`;
   5. install the host pieces as a first kiosk is installed (`tv/AGENTS.md`), with the files of
      `tv/pc/` or `tv/pi/` on a PC or Pi, then `deploy/kiosk.sh apply` and
-     `systemctl enable --now unos-kiosk`;
+     `systemctl enable --now unos-kiosk`, and on a PC `systemctl enable --now unos-kiosk-watchdog`;
   6. remove the images `k1/cog` and `k1/shot`.
+- The menu and the player keep what they remember in the page's local storage under new keys
+  (`kiosk-menu`, `kiosk-path`, `kiosk-sel:`, `kiosk-pos:`): after the move, the last tile and folder
+  and the positions of half-watched videos start afresh. YouTube's sign-in and the volume, in the
+  data folder, stay.
+- `deploy/uninstall.sh` now removes the kiosk: its service with its settings, its host script and its
+  power rule, before the containers, and its container and images with UNOS's own. Its data on a
+  pool stays.
+- The smart check of `scripts/dev/scenario.sh` takes the kiosk's reads and writes on a pool's disk as
+  an app's (ADR-0394): it reads the videos while someone watches.
 - `journalctl -u 'unos-kiosk-update-*'` shows the kiosk's updates; `journalctl -u unos-kiosk` shows the
   kiosk.
 - The kiosk can no longer be stopped from the Containers page: Power on the remote turns its screen

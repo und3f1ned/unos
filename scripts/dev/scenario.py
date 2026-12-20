@@ -382,10 +382,11 @@ _CGROUP_IOS = re.compile(r"\b([rw])ios=(\d+)")
 
 def is_unos_container(name: str) -> bool:
     """A container of UNOS's own, by the rule of src/containers/docker.py's is_system_container
-    (unos-supervisor and unos-webui of deploy/docker-compose.yml, and every other unos-*): every other
+    (unos-supervisor and unos-webui of deploy/docker-compose.yml, and every other unos-*), but the HDMI
+    kiosk (ADR-0526), which reads the pools' videos while someone watches, as an app does: every other
     running container is an app's, whose reads and writes on the pool's disk keep it awake (ADR-0381),
     so that the smart check cannot see the disk sleep while they use it (ADR-0394)."""
-    return name.startswith("unos-")
+    return name.startswith("unos-") and name != "unos-kiosk"
 # The token cache in the device's RAM of the shares check's user (api.py's relay, ADR-0222).
 USER_TOKEN = "/dev/shm/unos-scenario-{}.token"
 # What REMOTE_ENTRIES repair makes in the shares check's share folder, and how Repair permissions

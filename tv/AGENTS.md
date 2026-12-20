@@ -6,7 +6,8 @@ YouTube TV, and a player of the videos on the pools and on the LAN's shares that
 and a BLE air-mouse remote drives it (ADR-0510). The kitchen's mini PC, Ubuntu with Intel graphics
 and no pools, runs it too, and suspends itself while nothing plays (ADR-0513). A Raspberry Pi 400
 runs it as well, on Raspberry Pi OS without a desktop, driven by its own keyboard too, and never
-suspends (ADR-0521). `deploy/install.sh` does not install it, and neither the supervisor nor the web UI knows it; an update of UNOS brings a
+suspends (ADR-0521). `deploy/install.sh` does not install it, and `deploy/uninstall.sh` removes it; the supervisor knows its container
+only as one of UNOS's own, which the Containers page does not list (ADR-0526); an update of UNOS brings a
 host that runs it the release's `tv/` (`deploy/kiosk.sh`, ADR-0520). Its
 names in the code and on the hosts are `unos-kiosk` (ADR-0526); the ADRs before ADR-0526 call it
 `k1-tv`, after its first board, the BPI-F3 (SpacemiT K1).

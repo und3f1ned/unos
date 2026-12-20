@@ -6,6 +6,8 @@ significant step. Features and their state live in `feature-list.json`, decision
 
 ## Now
 
+- On 2026-12-20 (Log): the HDMI kiosk is named `unos-kiosk`, `device.kiosk-rename` with ADR-0526. The
+  N3160 runs it; the W3, the F3, the kitchen PC and the Pi 400 still run `k1-tv` until they are moved by hand.
 - On 2026-12-20 (Log): the HDMI kiosk shows and plays on a PC with an Intel GPU before Skylake,
   `device.kiosk-old-intel` with ADR-0525, checked on the owner's spare Celeron N3160 board.
 - On 2026-12-19 (Log): `install.sh` installs the driver of a Coral Edge TPU on PCIe where it finds one
@@ -914,6 +916,34 @@ Open owner actions:
     turning the screen off, and a reboot check.
 
 ## Log
+
+### 2026-12-20: The HDMI kiosk is named unos-kiosk (device.kiosk-rename, ADR-0526)
+
+- The owner asked for the kiosk to ship with UNOS, and chose to rename `k1-tv` to `unos-kiosk` first. The
+  rename covers the container, service, host script and image (`unos-kiosk`), the settings (`UNOS_KIOSK_*`),
+  the kiosk's files (`kiosk-*`, `kioskaudiosink`, `kioskext`), the PC's and the Pi's host files and the
+  update's unit (`unos-kiosk-update-<time>`). Old ADRs, this Log and the notes and passed entries of the
+  ledger keep the old names; the five open entries of the kiosk name the new ones.
+- On the N3160, ADR-0526's steps moved its kiosk by hand: `deploy/kiosk.sh apply` of the branch built
+  `unos-kiosk`, `unos-kiosk.service` ran the container with the data of `/srv/unos-kiosk`, and YouTube played
+  with `i965_drv_video.so`, `libgstkioskaudiosink.so` and `libkioskext.so` loaded and the HDMI sound running.
+  After a reboot, which the owner allowed, the service was active and enabled, the menu showed at 1080p60
+  and the console was unbound.
+- The review in a fresh context found:
+  - `deploy/uninstall.sh` removed the kiosk's container and images, whose names now match its filters, but
+    left its service, whose watch loop would have started the container again. It now removes the
+    service with its settings, the host script and the power rule first (tested).
+  - The smart check would have taken the kiosk's reads of a video as UNOS's own and failed: it takes them
+    as an app's now (tested).
+  - The player's positions and the menu's last tile, in the page's local storage, start afresh under the
+    new keys: written into ADR-0526.
+  - ADR-0526's steps missed the kitchen PC's watchdog service: added.
+  - `tv/AGENTS.md`, GLOSSARY.md and the audio delay's setting (`UNOS_KIOSK_AUDIO_DELAY_MS`) were brought in
+    line.
+  - Not done: a refusal in `kiosk.sh` while an old `k1-tv.service` is there. The move is made once, by hand,
+    on four known hosts, and the repository keeps no code for old installations (ADR-0207).
+- The W3, the F3, the kitchen PC and the Pi 400 still run `k1-tv`; an update of UNOS leaves their kiosk as
+  it is. Each moves by ADR-0526's steps, with the owner's sudo, once the kiosk ships with UNOS.
 
 ### 2026-12-20: The HDMI kiosk on a PC with an Intel GPU before Skylake (device.kiosk-old-intel, ADR-0525)
 

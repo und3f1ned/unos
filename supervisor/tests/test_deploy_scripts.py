@@ -4346,6 +4346,44 @@ class TestUninstallScript:
             "print_completion")
         assert 'NFS_EXPORTS_FILE="/etc/exports.d/unos.exports"' in script
 
+    def test_removes_the_hdmi_kiosks_service_and_host_pieces(self, tmp_path):
+        # Its container and images go with UNOS's own (name=unos, reference=*unos*): the service
+        # first, so that its watch loop starts no container again (ADR-0526).
+        host = tmp_path / "host"
+        unit, script, rule = host / "unos-kiosk.service", host / "unos-kiosk", host / "72-unos-kiosk-power.rules"
+        host.mkdir()
+        for path in (unit, script, rule):
+            path.write_text("kiosk\n")
+        (host / "unos-kiosk.service.d").mkdir()
+        (host / "unos-kiosk.service.d" / "local.conf").write_text("[Service]\n")
+
+        result, calls, _ = self._run(
+            tmp_path, f'KIOSK_UNIT="{unit}"; KIOSK_SCRIPT="{script}"; KIOSK_RULE="{rule}"; remove_kiosk',
+            stubs={"udevadm": _LOGGER})
+
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert calls == ["systemctl disable --now unos-kiosk.service", "systemctl daemon-reload",
+                         "udevadm control --reload"]
+        assert list(host.iterdir()) == []
+
+    def test_a_host_without_the_kiosk_has_none_removed(self, tmp_path):
+        result, calls, _ = self._run(tmp_path, f'KIOSK_UNIT="{tmp_path / "none.service"}"; remove_kiosk',
+                                     stubs={"udevadm": _LOGGER})
+
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert calls == []
+        assert "kiosk" not in result.stdout
+
+    def test_main_removes_the_kiosk_before_the_containers(self):
+        script = (REPO_ROOT / "deploy" / "uninstall.sh").read_text()
+        body = re.search(r"^main\(\) \{\n(.*?)^\}", script, re.M | re.S).group(1)
+        steps = [line.strip() for line in body.splitlines() if line.strip() and not line.strip().startswith("#")]
+
+        assert steps.index("confirm_uninstall") < steps.index("remove_kiosk") < steps.index("stop_and_remove_containers")
+        assert 'KIOSK_UNIT="/etc/systemd/system/unos-kiosk.service"' in script
+        assert 'KIOSK_SCRIPT="/usr/local/sbin/unos-kiosk"' in script
+        assert 'KIOSK_RULE="/etc/udev/rules.d/72-unos-kiosk-power.rules"' in script
+
     def test_main_removes_the_samba_passwords_once_unos_has_stopped_and_before_samba_is_restored(self):
         script = (REPO_ROOT / "deploy" / "uninstall.sh").read_text()
         body = re.search(r"^main\(\) \{\n(.*?)^\}", script, re.M | re.S).group(1)

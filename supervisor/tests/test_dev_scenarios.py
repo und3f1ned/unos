@@ -5090,6 +5090,10 @@ def test_the_smart_check_takes_unos_s_own_containers_as_the_supervisor_does():
                   for service in _test_stack(settings)["services"].values()]
     for name in [*names, *test_names, "immich", "immich-database", "transmission", "unos", "my-unos-app"]:
         assert scenario.is_unos_container(name) == docker.is_system_container(name), name
+    # The HDMI kiosk is UNOS's own for the supervisor (ADR-0526), but it reads the pools' videos while
+    # someone watches, as an app does: its reads and writes keep the disk awake as an app's do.
+    assert docker.is_system_container("unos-kiosk")
+    assert not scenario.is_unos_container("unos-kiosk")
 
 
 def test_the_smart_check_shows_that_the_system_disk_gets_no_idle_timeout(nas):

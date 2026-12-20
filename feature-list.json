@@ -6359,19 +6359,21 @@
       "steps": [
         "No name of the kiosk in tv/, deploy/, the kiosk's tests and the docs that describe the code now is k1-tv, k1/cog, K1_TV_ or a kiosk file named k1-*: git grep finds only the SpacemiT K1 chip, the ADRs before ADR-0526 and PROGRESS.md's Log",
         "supervisor/tests/test_tv_kiosk.py and supervisor/tests/test_deploy_scripts.py pass with the new names: the host script, the unit, the power rule, kiosk.sh and update.sh",
-        "On the Celeron N3160 board, after the move of ADR-0526's steps, deploy/kiosk.sh apply builds and installs unos-kiosk, unos-kiosk.service runs the container unos-kiosk with the data of /srv/unos-kiosk, and the menu and YouTube show on its display"
+        "deploy/uninstall.sh removes the kiosk's service with its settings, its host script and its power rule before the containers, and its container and images with UNOS's own; the smart check takes the kiosk's disk reads as an app's (supervisor/tests/test_deploy_scripts.py, supervisor/tests/test_dev_scenarios.py)",
+        "On the Celeron N3160 board, after the move of ADR-0526's steps, deploy/kiosk.sh apply builds and installs unos-kiosk, unos-kiosk.service runs the container unos-kiosk with the data of /srv/unos-kiosk, and the menu and YouTube show on its display, and after a reboot unos-kiosk.service shows the menu again with no console (ADR-0018)"
       ],
       "verified_by": [
         "supervisor/tests/test_tv_kiosk.py",
-        "supervisor/tests/test_deploy_scripts.py"
+        "supervisor/tests/test_deploy_scripts.py",
+        "supervisor/tests/test_dev_scenarios.py"
       ],
-      "passes": false,
+      "passes": true,
       "adr": [
         "ADR-0526",
         "ADR-0510",
         "ADR-0520"
       ],
-      "notes": "Decided by the owner on 2026-12-20 (ADR-0526), before the kiosk ships with UNOS."
+      "notes": "Decided by the owner on 2026-12-20 (ADR-0526), before the kiosk ships with UNOS. Checked on the owner's Celeron N3160 board on 2026-12-20 (PROGRESS.md Log): moved by ADR-0526's steps, built, YouTube played with i965 and the kiosk's audio sink, and a reboot showed the menu again."
     }
   ]
 }

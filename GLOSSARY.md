@@ -633,8 +633,8 @@ PGID 70000, UMASK 007), which only apps of linuxserver.io images with a folder b
 data have: the only kind of app that is given a share's folder (ADR-0274). Avoid: SMB app, app
 in the SMB group.
 
-**Container**: Any Docker container on the host, as the Containers page lists it; an app runs as
-one or more containers. Avoid: app.
+**Container**: Any Docker container on the host but UNOS's own (`unos-*`: the supervisor, the web UI
+and the HDMI kiosk), as the Containers page lists it; an app runs as one or more containers. Avoid: app.
 
 **Companion container**: A container of an app besides its main container (the one of the
 template's own image, ports and overrides, named after the app): named `<app>-<name>` and
