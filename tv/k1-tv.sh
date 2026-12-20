@@ -33,6 +33,22 @@ EOF
     *) sed -i "s/card sndhdmi/card $card/; s/device 0/device $dev/" /etc/asound.conf ;;
   esac
 fi
+# An Intel GPU before Skylake (Gen9), such as a Celeron N3160's HD 400 (ADR-0525): its display
+# cannot scan out the Y-tiled buffers that WebKit draws into, which Cog's modeset renderer hands it
+# (no frame buffer, a black screen), and Intel's media driver does not know it. Cog's GLES renderer
+# then, in 8-bit colour (Mesa's first config is 10-bit, whose frames underran the display, black until
+# a reboot), the display's mode up to 1080p60, the i965 driver, and no software VP9 decoder: YouTube
+# then serves H.264, which i965 decodes. The PCI IDs of Gen6 to Gen8 (Sandy Bridge to Braswell;
+# 0x0a84 is Broxton's, a Gen9).
+for gpu in /sys/class/drm/card[0-9]*/device; do
+  [ "$(cat "$gpu/vendor" 2>/dev/null)" = 0x8086 ] || continue
+  case $(cat "$gpu/device") in
+    0x01??|0x04??|0x0a[0-2]?|0x0c??|0x0d??|0x0f??|0x16??|0x22b?)
+      export COG_PLATFORM_PARAMS=renderer=gles allow_rgb10_configs=false \
+        COG_PLATFORM_DRM_MODE_MAX=1920x1080@60 LIBVA_DRIVER_NAME=i965 \
+        GST_PLUGIN_FEATURE_RANK="${GST_PLUGIN_FEATURE_RANK:-},avdec_vp9:NONE,vp9dec:NONE" ;;
+  esac
+done
 python3 /usr/local/bin/remote-keys.py --apply "${REMOTE:-Remote}" || echo "k1-tv: no remote remapped" >&2
 export XDG_DATA_HOME=/data/share XDG_CACHE_HOME=/data/cache
 mkdir -p "$XDG_DATA_HOME" "$XDG_CACHE_HOME" /tmp/k1-tv

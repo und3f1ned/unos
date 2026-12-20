@@ -5,6 +5,11 @@
 #  - VA-API: GStreamer's va plugin (vah264dec, vah265dec, vavp9dec) on Intel's media driver (iHD).
 #    Jasper Lake decodes H.264, H.265 and VP9 (8 and 10 bit), and not AV1: no AV1 decoder is
 #    listed, so that WebKit reports none and YouTube serves VP9, which the GPU decodes.
+#  - a GPU before Skylake (Gen6 to Gen8, such as a Celeron N3160's HD 400): VA-API on i965, Cog's
+#    GLES renderer at 1080p at most, and no VP9 decoder, so that YouTube serves H.264 (k1-tv.sh,
+#    ADR-0525);
+#  - Cog's cursor on the display's CRTC (cog-drm-pi-cursor.patch): a Braswell's HDMI port D is on
+#    pipe C, and the first cursor plane is pipe A's (ADR-0525).
 # The base images are pinned by tag and digest (ADR-0305).
 
 # The same as Dockerfile's: k1-tv's web process extension, audio sink and k1-blank.
@@ -36,11 +41,11 @@ RUN apt-get update \
       libwpewebkit-2.0-dev libwpe-1.0-dev libwpebackend-fdo-1.0-dev libsoup-3.0-dev libglib2.0-dev \
       libepoxy-dev libdrm-dev libgbm-dev libinput-dev libudev-dev libegl-dev libwayland-dev \
  && rm -rf /var/lib/apt/lists/*
-COPY cog-drm-rk3588.patch cog-drm-x86-cursor.patch cog-drm-buffers.patch /src/
+COPY cog-drm-rk3588.patch cog-drm-x86-cursor.patch cog-drm-buffers.patch cog-drm-pi-cursor.patch /src/
 RUN git init -q /src/cog && cd /src/cog \
  && git fetch -q --depth 1 https://github.com/Igalia/cog "$COG_COMMIT" && git checkout -q FETCH_HEAD \
  && git apply /src/cog-drm-rk3588.patch && git apply /src/cog-drm-x86-cursor.patch \
- && git apply /src/cog-drm-buffers.patch \
+ && git apply /src/cog-drm-buffers.patch && git apply /src/cog-drm-pi-cursor.patch \
  && meson setup build -Dplatforms=drm -Dprograms=false -Dmanpages=false \
  && ninja -C build platform/drm/libcogplatform-drm.so
 
@@ -51,12 +56,13 @@ RUN apt-get update \
       cog ca-certificates fonts-dejavu-core fonts-noto-core \
       gstreamer1.0-tools gstreamer1.0-plugins-base gstreamer1.0-plugins-good \
       gstreamer1.0-plugins-bad gstreamer1.0-libav gstreamer1.0-alsa gstreamer1.0-gl \
-      libegl1 libgles2 libegl-mesa0 libgl1-mesa-dri libgbm1 intel-media-va-driver vainfo \
+      libegl1 libgles2 libegl-mesa0 libgl1-mesa-dri libgbm1 intel-media-va-driver i965-va-driver vainfo \
       libdrm-tests kmscube mesa-utils-bin procps python3 python3-smbc \
  && rm -rf /var/lib/apt/lists/*
 COPY --from=cog /src/cog/build/platform/drm/libcogplatform-drm.so /usr/lib/x86_64-linux-gnu/cog/modules/
 
 # The va decoders at the top rank, the software ones below them, and no AV1 decoder (above).
+# Intel's media driver, but i965 for a GPU before Skylake, which k1-tv.sh picks (ADR-0525).
 ENV GST_PLUGIN_PATH=/usr/local/lib/k1-tv/gst \
     GST_PLUGIN_FEATURE_RANK=vah264dec:MAX,vah265dec:MAX,vavp9dec:MAX,vaav1dec:NONE,avdec_av1:NONE,dav1ddec:NONE,av1dec:NONE,avdec_h264:MARGINAL,avdec_h265:MARGINAL,avdec_vp9:MARGINAL,vp9dec:MARGINAL \
     LIBVA_DRIVER_NAME=iHD \

@@ -23,8 +23,9 @@
   digests are test_deploy_scripts.py's, ADR-0305); the Raspberry Pi's takes Debian's packages
   alone, and its decoders' ranks and Cog's renderer are read as text.
 - k1-tv.sh's loop runs in a shell whose cog and pkill only write down their calls, its choice of
-  the sound card against a copy of asound.conf, and its choice of Cog's cursor against copies of
-  /proc/bus/input/devices; k1-keys.py's is_rc runs against a fake sysfs.
+  the sound card against a copy of asound.conf, its choice of Cog's cursor against copies of
+  /proc/bus/input/devices, and its settings of an Intel GPU before Skylake against a fake
+  /sys/class/drm (ADR-0525); k1-keys.py's is_rc runs against a fake sysfs.
 - k1audiosink.c is read as text: the remote's level is on an element that playbin does not take
   for the page's volume.
 - yt-keys.js's answers to YouTube's capability queries, HDR's refused, run with node, in a stand-in
@@ -1233,6 +1234,72 @@ def test_cogs_cursor_is_on_with_a_mouse_and_an_hdmi_ports_cec_is_no_mouse(tmp_pa
     assert (done.returncode, done.stdout, done.stderr) == (0, cursor, "")
 
 
+_RANKS = "vah264dec:MAX,avdec_vp9:MARGINAL,vp9dec:MARGINAL"
+_BEFORE_SKYLAKE = {
+    "COG_PLATFORM_PARAMS": "renderer=gles",
+    "allow_rgb10_configs": "false",
+    "COG_PLATFORM_DRM_MODE_MAX": "1920x1080@60",
+    "LIBVA_DRIVER_NAME": "i965",
+    "GST_PLUGIN_FEATURE_RANK": _RANKS + ",avdec_vp9:NONE,vp9dec:NONE",
+}
+
+
+@pytest.mark.parametrize("gpus, chosen", [
+    ([("0x8086", "0x22b1")], _BEFORE_SKYLAKE),  # a Celeron N3160's HD 400 (Braswell, Gen8)
+    ([("0x8086", "0x1616")], _BEFORE_SKYLAKE),  # Broadwell's HD 5500
+    ([("0x8086", "0x0412")], _BEFORE_SKYLAKE),  # Haswell's HD 4600
+    ([("0x8086", "0x0a16")], _BEFORE_SKYLAKE),  # Haswell's ULT HD 4400
+    ([("0x8086", "0x0166")], _BEFORE_SKYLAKE),  # Ivy Bridge's HD 4000
+    ([("0x8086", "0x0f31")], _BEFORE_SKYLAKE),  # Bay Trail's
+    ([("0x8086", "0x1912")], {}),  # Skylake's HD 530 (Gen9)
+    ([("0x8086", "0x4e61")], {}),  # the kitchen PC's Jasper Lake (Gen11): as before
+    ([("0x8086", "0x5a85")], {}),  # Apollo Lake's HD 500 (Gen9)
+    ([("0x8086", "0x0a84")], {}),  # Broxton's (Gen9), whose ID looks like a Haswell ULT's
+    ([("0x8086", "0x46a6")], {}),  # Alder Lake's Iris Xe
+    ([("0x10de", "0x0a65")], {}),  # an NVIDIA GT 218, whose ID looks like a Haswell's
+    ([None], {}),  # a board's display, a platform device: no PCI IDs
+    ([("0x10de", "0x0a65"), ("0x8086", "0x22b1")], _BEFORE_SKYLAKE),
+])
+def test_an_intel_gpu_before_skylake_gets_the_gles_renderer_8_bit_frames_1080p_i965_and_no_vp9(
+        tmp_path, gpus, chosen):
+    # k1-tv.sh's choice, against a fake /sys/class/drm with its connectors (ADR-0525): such a GPU
+    # cannot scan out the Y-tiled buffers that Cog's modeset renderer hands it, a 10-bit frame
+    # underran its display, and Intel's media driver does not know it.
+    loop = (TV / "k1-tv.sh").read_text()
+    choice = re.search(r"^for gpu in /sys/class/drm/card\[0-9\]\*/device; do\n.*?^done\n", loop, re.M | re.S)
+    assert choice
+    assert choice.end() < loop.index("\nwhile :; do\n")  # before Cog starts
+    drm = tmp_path / "drm"
+    for n, ids in enumerate(gpus):
+        device = tmp_path / "devices" / f"gpu{n}"
+        device.mkdir(parents=True)
+        if ids:
+            (device / "vendor").write_text(ids[0] + "\n")
+            (device / "device").write_text(ids[1] + "\n")
+        (drm / f"card{n}").mkdir(parents=True)
+        (drm / f"card{n}" / "device").symlink_to(device)
+        (drm / f"card{n}-HDMI-A-1").mkdir()
+        (drm / f"card{n}-HDMI-A-1" / "device").symlink_to(drm / f"card{n}")
+    names = list(_BEFORE_SKYLAKE)
+
+    done = subprocess.run(["sh", "-c", choice.group(0).replace("/sys/class/drm", str(drm))
+                           + "".join(f'printf "%s\\n" "${{{name}-unset}}";' for name in names)],
+                          capture_output=True, text=True, timeout=10,
+                          env={"PATH": os.environ["PATH"], "GST_PLUGIN_FEATURE_RANK": _RANKS})
+
+    assert (done.returncode, done.stderr) == (0, "")
+    got = dict(zip(names, done.stdout.splitlines()))
+    assert got == {name: chosen.get(name, _RANKS if name == "GST_PLUGIN_FEATURE_RANK" else "unset")
+                   for name in names}
+
+
+def test_the_pcs_image_has_intels_va_driver_of_gpus_before_skylake_too():
+    # i965 for a GPU before Skylake (ADR-0525), Intel's media driver for the others (ADR-0513)
+    packages = " ".join(step for step in _stages("Dockerfile.x86")[-1] if step.startswith("RUN "))
+
+    assert {"intel-media-va-driver", "i965-va-driver"} <= set(packages.split())
+
+
 def test_k1_keys_takes_no_rc_core_device_for_a_mouse(tmp_path):
     # An HDMI port's CEC (a Raspberry Pi's) or an IR receiver claims X and Y for a remote's mouse keys:
     # k1-keys.py would move Cog's cursor through it (ADR-0521). Its is_rc, run against a fake sysfs.
@@ -1709,10 +1776,10 @@ COG = ("https://github.com/Igalia/cog", "COG_COMMIT")
     ("Dockerfile.rk3588", {"MPP_COMMIT", "GST_RK_COMMIT", "LIBMALI_COMMIT", "COG_COMMIT"},
      [COG, ("https://github.com/nyanmisaka/rk-mirrors", "GST_RK_COMMIT"), ("https://github.com/rockchip-linux/mpp", "MPP_COMMIT")],
      ["cog-drm-rk3588.patch", "cog-drm-buffers.patch"]),
-    # the PC's Cog: the RK3588's patch for connectors without modes, i915's cursor size, and the
-    # frames' buffers
+    # the PC's Cog: the RK3588's patch for connectors without modes, i915's cursor size, the
+    # frames' buffers, and its cursor on the display's CRTC (a Braswell's HDMI is on pipe C, ADR-0525)
     ("Dockerfile.x86", {"COG_COMMIT"}, [COG],
-     ["cog-drm-rk3588.patch", "cog-drm-x86-cursor.patch", "cog-drm-buffers.patch"]),
+     ["cog-drm-rk3588.patch", "cog-drm-x86-cursor.patch", "cog-drm-buffers.patch", "cog-drm-pi-cursor.patch"]),
     # the Raspberry Pi's Cog: the PC's patches but i915's cursor size, and its cursor on the display's
     # CRTC, not on the first one (its Writeback's)
     ("Dockerfile.bcm2711", {"COG_COMMIT"}, [COG],

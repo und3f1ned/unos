@@ -6326,6 +6326,26 @@
         "ADR-0018"
       ],
       "notes": "Owner's decisions of 2026-12-19: install.sh installs the driver; for CPUs without AVX only documentation. Built 2026-12-19 (ADR-0524): install_coral_driver of deploy/install.sh, the completion of deploy/uninstall.sh, docs/INSTALL.md. Tests with fakes: TestCoralDriver, TestUninstallScript and TestInstallGuide of test_deploy_scripts.py. Checked on the owner's GA-N3160TN (Debian 13.8, kernel 6.12.122, Secure Boot off), not the dev device, on 2026-12-19: the first run built and loaded the driver (/dev/apex_0 ALIVE), a second run changed nothing, and after a reboot the driver was back and UNOS healthy (PROGRESS.md Log). Missing, so passes stays false: the step with Secure Boot on, which only the tests assert; it needs a host with Secure Boot on, where the warning and then the MOK enrolment at the console are checked."
+    },
+    {
+      "id": "device.kiosk-old-intel",
+      "category": "device",
+      "description": "The HDMI kiosk shows and plays on a PC with an Intel GPU before Skylake (Gen6 to Gen8, such as a Celeron N3160's HD 400): k1-tv.sh picks Cog's GLES renderer in 8-bit colour, the display's mode up to 1080p60, VA-API on i965 (installed beside Intel's media driver) and no VP9 decoder, so that YouTube serves H.264; the PC's Cog puts its cursor on the display's CRTC",
+      "steps": [
+        "On the N3160 with a 4K display, deploy/kiosk.sh apply of the branch's clone builds the image and restarts the kiosk; the menu shows on the display at 1080p60, from an 8-bit buffer (XR24 in i915's display_info), and Cog logs no failed frame buffer",
+        "YouTube plays a video: the web process has i965_drv_video.so and libgstva.so loaded and no libgstlibav.so, and the GPU's video engine (vcs0 in i915_engine_info) is busy while it plays",
+        "With a mouse (the air mouse, or a uinput test mouse), Cog's cursor is on the cursor plane of the display's pipe (pipe C on the N3160) and moves with it, and the menu still follows the keys",
+        "On a GPU of Gen9 or later (the kitchen PC), nothing changes: the choice of supervisor/tests/test_tv_kiosk.py leaves every setting as the image has it"
+      ],
+      "verified_by": [
+        "supervisor/tests/test_tv_kiosk.py"
+      ],
+      "passes": true,
+      "adr": [
+        "ADR-0525",
+        "ADR-0513"
+      ],
+      "notes": "Found on the owner's N3160 on 2026-12-19 (PROGRESS.md Log): a black screen with the modeset renderer (no frame buffer of a Y-tiled buffer) and with a 10-bit GLES frame (FIFO underruns, black until a reboot), and software decoding (iHD does not know Braswell). An image change only: the host pieces stay."
     }
   ]
 }
