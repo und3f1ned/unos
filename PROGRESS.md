@@ -920,6 +920,15 @@ Open owner actions:
 
 ## Log
 
+### 2026-12-20: The dependency updates of 2026-12-19, but FastAPI (ADR-0528)
+
+- Dependabot's pull requests #152 (npm: @sveltejs/kit 3.5.2, svelte-check 4.8.0, vite 8.4.2) and #153 (pip:
+  FastAPI, uvicorn 0.56.0, pyotp 2.12.5, pytest-xdist 3.9.0, httpx2 2.18.1, types-psutil) merged into the
+  branch `deps-2026-12-20`, as the batch of 2026-12-12 was.
+- With FastAPI 0.168.0, `make check` hung in `TestLifespanRunsReconcile`; the lifespan tests alone hung in
+  3 of 28 runs, and in none of 30 with FastAPI 0.165.1. FastAPI stays there (ADR-0528) until
+  `architecture.fastapi-lifespan-hang` finds the cause.
+
 ### 2026-12-20: The HDMI kiosk ships with UNOS (deploy.kiosk-ship, ADR-0527)
 
 - The owner asked for the kiosk to be part of UNOS's delivery, and chose: install.sh installs it on a
