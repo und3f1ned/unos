@@ -6301,6 +6301,31 @@
         "ADR-0521"
       ],
       "notes": "Found on the owner's Pi 400 on 2026-12-19 (PROGRESS.md Log): the port in DVI mode after a screen turned on. The host script, installed on the Pi by hand, set the parameter after a reboot on 2026-12-19, and both steps passed: the sound stayed through the TV's off and on and the screen's, the port in HDMI mode. Only the Pi's branch of start() changes: the boards and the PC take the same host script with a release."
+    },
+    {
+      "id": "deploy.coral-pcie-driver",
+      "category": "deploy",
+      "description": "install.sh installs the driver of a Google Coral Edge TPU on PCIe (mini PCIe or M.2) when the host has one without a driver: Google's gasket-driver with UNOS's change for kernels from 6.12 on, built through DKMS, so that Frigate of the App Store detects on it; docs/INSTALL.md says what Frigate does on x86 CPUs without AVX",
+      "steps": [
+        "On a host with a Coral on PCIe and no driver, install.sh installs dkms and the kernel's headers, builds gasket and apex through DKMS and loads them: /dev/apex_0 appears and /sys/class/apex/apex_0/status reads ALIVE",
+        "A second run of install.sh changes nothing, and a host without a Coral gets nothing of it",
+        "After a reboot the driver is back without a step by hand, and UNOS is healthy (ADR-0018)",
+        "With Secure Boot on, a driver the kernel refuses ends in a warning that names the MOK enrolment, and the installation goes on",
+        "uninstall.sh keeps the driver and names how to remove it",
+        "docs/INSTALL.md says what Frigate 0.18.2 does on an x86 CPU without AVX and that a USB Coral needs no host driver"
+      ],
+      "verified_by": [
+        "supervisor/tests/test_deploy_scripts.py"
+      ],
+      "passes": false,
+      "adr": [
+        "ADR-0524",
+        "ADR-0413",
+        "ADR-0514",
+        "ADR-0214",
+        "ADR-0018"
+      ],
+      "notes": "Owner's decisions of 2026-12-19: install.sh installs the driver; for CPUs without AVX only documentation. Built 2026-12-19 (ADR-0524): install_coral_driver of deploy/install.sh, the completion of deploy/uninstall.sh, docs/INSTALL.md. Tests with fakes: TestCoralDriver, TestUninstallScript and TestInstallGuide of test_deploy_scripts.py. Checked on the owner's GA-N3160TN (Debian 13.8, kernel 6.12.122, Secure Boot off), not the dev device, on 2026-12-19: the first run built and loaded the driver (/dev/apex_0 ALIVE), a second run changed nothing, and after a reboot the driver was back and UNOS healthy (PROGRESS.md Log). Missing, so passes stays false: the step with Secure Boot on, which only the tests assert; it needs a host with Secure Boot on, where the warning and then the MOK enrolment at the console are checked."
     }
   ]
 }

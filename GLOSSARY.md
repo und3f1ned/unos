@@ -722,6 +722,13 @@ node; on any other host the container is installed as elsewhere, and the App Sto
 of it (ADR-0382). Avoid: hardware acceleration (what the App Store calls it for the user),
 passthrough.
 
+**Coral driver**: Google's kernel modules `gasket` and `apex` for a Coral Edge TPU on PCIe (PCI id
+`1ac1:089a`), which give apps such as Frigate the device `/dev/apex_N`. `install.sh` builds them
+through DKMS on a host with a Coral that has no driver, from Google's gasket-driver with UNOS's
+change for kernels from 6.12 on, and DKMS builds them again for each kernel update (ADR-0524). A
+USB Coral needs none. Avoid: gasket-dkms (Coral's package, which does not build from 6.12 on), Edge
+TPU runtime (libedgetpu, in the app's image).
+
 **Container limits**: The memory limit and the CPU limit that an administrator sets for one
 container of an app on the Installed tab, each optional: Docker keeps them in the container's
 HostConfig (`docker inspect`: Memory and MemorySwap, CpuQuota per CpuPeriod), and UNOS keeps them

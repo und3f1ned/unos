@@ -12,6 +12,14 @@ features (SMB access per user and per share, volumes, copy and move in the file
 manager, encrypted backup uploads, health checks, CI checks).
 
 ### Added
+- **The driver of a Google Coral Edge TPU on PCIe** (ADR-0524): on a host with a mini PCIe or M.2
+  Coral that has no driver, `install.sh` installs `dkms`, `gcc` and the kernel's headers with their
+  meta package, and builds Google's gasket-driver (its last commit, checked by SHA-256) with UNOS's
+  change for kernels from 6.12 on through DKMS, which builds it again for each kernel update, so
+  that Frigate of the App Store detects on the Coral. A failure is a warning, and the installation
+  goes on; with Secure Boot on, the installation ends with the MOK enrolment that the kernel needs.
+  `uninstall.sh` keeps the driver. `docs/INSTALL.md` says what Frigate does on x86 CPUs without
+  AVX.
 - **The HDMI kiosk on a Raspberry Pi 4** (ADR-0521), such as the Pi 400, on Raspberry Pi OS Lite,
   driven by its own keyboard as well as a remote: `tv/Dockerfile.bcm2711`, from Debian's packages,
   decodes H.264 and HEVC with the Pi's own decoders, without WebKit's DMA-BUF video sink, which
