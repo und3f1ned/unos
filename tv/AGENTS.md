@@ -6,9 +6,10 @@ YouTube TV, and a player of the videos on the pools and on the LAN's shares that
 and a BLE air-mouse remote drives it (ADR-0510). The kitchen's mini PC, Ubuntu with Intel graphics
 and no pools, runs it too, and suspends itself while nothing plays (ADR-0513). A Raspberry Pi 400
 runs it as well, on Raspberry Pi OS without a desktop, driven by its own keyboard too, and never
-suspends (ADR-0521). `deploy/install.sh` does not install it, and `deploy/uninstall.sh` removes it; the supervisor knows its container
+suspends (ADR-0521). `deploy/install.sh` installs it on a host with UNOS and an HDMI output that it is
+made for, unless `UNOS_KIOSK=0`, and `deploy/uninstall.sh` removes it; the supervisor knows its container
 only as one of UNOS's own, which the Containers page does not list (ADR-0526); an update of UNOS brings a
-host that runs it the release's `tv/` (`deploy/kiosk.sh`, ADR-0520). Its
+host that runs it the release's `tv/` (`deploy/kiosk.sh`, ADR-0527). Its
 names in the code and on the hosts are `unos-kiosk` (ADR-0526); the ADRs before ADR-0526 call it
 `k1-tv`, after its first board, the BPI-F3 (SpacemiT K1).
 
@@ -33,13 +34,18 @@ This folder is the build context of the four images, flat.
   and Cog's DRM platform rebuilt with
   `cog-drm-rk3588.patch`, `cog-drm-buffers.patch` and `cog-drm-pi-cursor.patch` (the cursor on the
   display's CRTC) (ADR-0521). The four final stages copy the same kiosk files, and the base images are pinned
-  by tag and digest (ADR-0305). None takes a build argument.
+  by tag and digest (ADR-0305). None takes a build argument. A release publishes the images of
+  `Dockerfile.x86`, `Dockerfile.rk3588` (with Arm's licence of libmali, which allows it only so) and
+  `Dockerfile.bcm2711` on GHCR as `unos-kiosk-<recipe>:<key>`, the key of what of this folder the build
+  sees: all but what `.dockerignore` names, which no recipe may copy (`.github/workflows/release.yml`,
+  ADR-0527); never `Dockerfile`'s, whose PowerVR libraries may not be published (ADR-0520).
 - In the container:
   - `unos-kiosk.sh`, the loop: Cog at the menu, or `kiosk-blank` while the screen is off, with the
-    settings of an Intel GPU before Skylake when the host has one (ADR-0525);
+    settings of an Intel GPU before Skylake when the host has one (ADR-0525); the data in `/data`, the
+    caches in the tmpfs `/cache` (ADR-0527);
   - `remote-keys.py`, the remote's keymap (OK to Enter, Back to Esc, the mic to Search);
   - `kiosk-keys.py`, the keys that are not the page's: Home, Back held for 1 s, Power (the host's
-    with `UNOS_KIOSK_POWER=host`, a PC's), the volume, the air mouse's cursor; an rc-core device (an
+    with `UNOS_KIOSK_POWER=host`, the kitchen PC's), the volume, the air mouse's cursor; an rc-core device (an
     HDMI port's CEC, a Raspberry Pi's) is no mouse, here and for `unos-kiosk.sh`'s cursor (ADR-0521);
   - `kiosk-blank.c`, every CRTC off while the screen is off;
   - `kioskext.c`, the web process extension that runs `kiosk-page.js` in every page and, in YouTube,
@@ -68,8 +74,10 @@ This folder is the build context of the four images, flat.
   host's address and prefix on its default route's interface as `UNOS_KIOSK_LAN` (ADR-0512), and keep
   a remote's Power from powering off the NAS. While the kiosk runs, the console in front is tty63,
   with its keyboard off, so that no key types into a login or reboots with Ctrl+Alt+Del
-  (ADR-0521). On a PC (`/dev/dri/by-path/pci-*-card`), the host
-  script passes the GPU's nodes, the sound card of `UNOS_KIOSK_PC_SOUND` and `UNOS_KIOSK_POWER=host`, and
+  (ADR-0521). It keeps the kiosk's data in `UNOS_KIOSK_DATA`, by default `/var/lib/unos/kiosk` (mode
+  0700), and gives the container a tmpfs for its caches (ADR-0527). On a PC (`/dev/dri/by-path/pci-*-card`), the host
+  script passes the GPU's nodes, the sound card of `UNOS_KIOSK_PC_SOUND` and, where the unit's settings
+  name it (the kitchen PC's), `UNOS_KIOSK_POWER=host`, and
   suspends the host after `UNOS_KIOSK_SLEEP_AFTER` seconds without a display or `UNOS_KIOSK_IDLE_SLEEP`
   seconds with nothing played and no key (ADR-0513). On a Raspberry Pi
   (`/dev/dri/by-path/platform-*v3d-render`), it passes the nodes of vc4 and v3d, the H.264
@@ -79,8 +87,8 @@ This folder is the build context of the four images, flat.
   DVI mode, without sound (ADR-0523).
 - `pc/`, the PC's host files (ADR-0513), each with the path it is installed as:
   - `pc/unos-kiosk-local.conf /etc/systemd/system/unos-kiosk.service.d/local.conf`: the data and videos
-    folders, the sound card and the sleep timer's two delays (the kitchen PC's own copy names
-    its user's Videos folder);
+    folders, Power to logind (`UNOS_KIOSK_POWER=host`), the sound card and the sleep timer's two delays
+    (the kitchen PC's own copy names its user's Videos folder);
   - `pc/unos-kiosk-pc-power.conf /etc/systemd/logind.conf.d/unos-kiosk-power.conf`: Power suspends the PC;
   - `pc/72-unos-kiosk-pc-wakeup.rules /etc/udev/rules.d/72-unos-kiosk-pc-wakeup.rules`: the remote and the
     USB controllers wake it;
@@ -112,18 +120,31 @@ This folder is the build context of the four images, flat.
   plane, read through the GPU; `make-edid.py` writes an EDID of an HDMI sink with stereo sound,
   for a display that gives none (ADR-0521).
 
-## On the boards
+## On the hosts
 
-- Each board builds `unos-kiosk:latest` from this folder of its checkout `/opt/unos`: the BPI-F3 from
-  `Dockerfile`, the BPI-W3 from `Dockerfile.rk3588`. At the end of every update of UNOS,
-  `deploy/kiosk.sh apply` does it and installs the host pieces that changed; the image before stays
-  as `unos-kiosk:previous` (ADR-0520). The container `unos-kiosk` keeps YouTube's sign-in, the cookies and the
-  volume in `/mnt/pools/data/apps/unos-kiosk/data`, and mounts the pools read-only.
+- A host with UNOS gets its first kiosk from `deploy/install.sh` (`deploy/kiosk.sh install`, ADR-0527): the
+  host pieces, the image and `systemctl enable --now unos-kiosk`. It is a host with an HDMI connector and a
+  SpacemiT K1, an RK3588 whose kernel has Mali's kbase driver (`/dev/mali0`), a Raspberry Pi 4 or Intel
+  graphics, with a Docker of its image's architecture; any other gets none (exit status 3). A board (a BPI-F3
+  or an RK3588 board) whose Docker keeps its images on its system disk
+  gets none until Docker is on a pool: then `sudo /opt/unos/deploy/kiosk.sh install`. Such a host
+  gets the boards' power rule, and none of the files of `pc/` or `pi/`: Power turns the screen off.
+- At the end of every update of UNOS, `deploy/kiosk.sh apply` of the new checkout `/opt/unos` brings the
+  release's kiosk and installs the host pieces that changed; the image before stays as
+  `unos-kiosk:previous`. On a release, a PC, the BPI-W3 and a Raspberry Pi pull the image that the release
+  published for that key; the BPI-F3 builds `unos-kiosk:<key>` from `Dockerfile`, and every host
+  builds on a checkout between two releases (ADR-0527). The container `unos-kiosk` keeps YouTube's sign-in,
+  the cookies and the volume in `/var/lib/unos/kiosk`, and mounts the pools read-only. The BPI-W3 and the
+  BPI-F3 keep them on the pool instead, `UNOS_KIOSK_DATA=/mnt/pools/data/apps/unos-kiosk/data` in a
+  `/etc/systemd/system/unos-kiosk.service.d/local.conf` of their own, written when they move to the names
+  of ADR-0526.
 - A kiosk fix so ships with a release. Before its tag it is looked at on the display of each kind of
   host it changes: on that host, `deploy/kiosk.sh apply` of a clone of the branch on the pool (the
-  PC's disk) installs the kiosk of the clone's commit. Then the owner tags. A failed kiosk step shows only in the host's journal
+  PC's disk) builds and installs the kiosk of the clone's commit. Then the owner tags, and the release
+  publishes its images. A failed kiosk step shows only in the host's journal
   (`journalctl -u 'unos-kiosk-update-*'`); `sudo /opt/unos/deploy/kiosk.sh apply` runs it again.
-- A host's first kiosk is installed by hand, with the modes of the host pieces:
+- The first kiosk of a host without UNOS (the kitchen PC, the Pi 400) is installed by hand, with the modes
+  of the host pieces:
   `install -m 0755 unos-kiosk-host.sh /usr/local/sbin/unos-kiosk`,
   `install -m 0644 unos-kiosk.service /etc/systemd/system/unos-kiosk.service`,
   `install -m 0644 unos-kiosk-power.rules /etc/udev/rules.d/72-unos-kiosk-power.rules`, then
@@ -139,7 +160,8 @@ This folder is the build context of the four images, flat.
   from `Dockerfile.x86` (until that checkout exists, it builds in `/srv/unos-kiosk/build`, a copy of this
   folder). It keeps its data in `/srv/unos-kiosk/data` and has the boards' host script and unit, with the
   files of `pc/` instead of `unos-kiosk-power.rules`. Those are installed by hand: `kiosk.sh` names the
-  ones that differ, its own `local.conf` always among them.
+  ones that differ, its own `local.conf` always among them. Its own `local.conf` needs
+  `UNOS_KIOSK_POWER=host` too, so that the container leaves Power to logind (ADR-0527).
 - The Raspberry Pi 400 has no UNOS either, and is updated the same way, from
   `Dockerfile.bcm2711`: `sudo /srv/unos-kiosk/unos/deploy/kiosk.sh update`. It keeps its data in
   `/srv/unos-kiosk/data`, its videos in `/srv/unos-kiosk/videos`, and its images on its SD card, its one

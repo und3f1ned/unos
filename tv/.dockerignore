@@ -1,0 +1,11 @@
+# What no kiosk image's build sees, so that it is no part of the image's name either (deploy/kiosk.sh
+# image_key, ADR-0527): one file or folder of tv/ per line, without patterns. A recipe that copies one of
+# them fails to build.
+AGENTS.md
+CLAUDE.md
+pc
+pi
+test-tools
+unos-kiosk-host.sh
+unos-kiosk.service
+unos-kiosk-power.rules

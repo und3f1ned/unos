@@ -1092,7 +1092,10 @@ def test_start_runs_the_container_with_exactly_these_arguments(fake_host, media_
         # what the player hides, under empty read-only tmpfs mounts (ADR-0511)
         "<covered>",
         "--device", "/dev/snd", "--device", "/dev/input",
-        "-v", "/run/udev:/run/udev:ro", "-v", f"{data}:/data", "-v", f"{media_root}:/media:ro",
+        "-v", "/run/udev:/run/udev:ro", "-v", f"{data}:/data",
+        # WebKit's, Mesa's and GStreamer's caches in RAM: only the sign-in, the cookies and the volume reach
+        # the data folder, on the system disk of a host that installed UNOS (ADR-0527)
+        "--tmpfs", "/cache:size=256m", "-v", f"{media_root}:/media:ro",
         # WebKit's sandbox is off, as Cog on DRM needs (ADR-0510); no port, no privilege
         "-e", "WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1",
         # the LAN whose shares kiosk-media.py searches (ADR-0512)
@@ -1331,7 +1334,7 @@ def test_the_rk3588_gets_its_own_device_nodes():
     assert '-e UNOS_KIOSK_SOUND=rockchiphdmi$((${port:-1} - 1))' in rk3588
 
 
-def test_a_pc_gets_its_gpus_nodes_its_sound_card_and_leaves_power_to_the_host():
+def test_a_pc_gets_its_gpus_nodes_and_its_sound_card_and_leaves_power_to_the_host_where_told():
     # start()'s branch for a PC with Intel graphics, which runs only where a PCI graphics card is
     body = re.search(r"^start\(\) \{\n(.*?)^\}", HOST_SCRIPT.read_text(), re.M | re.S)
     assert body
@@ -1344,7 +1347,10 @@ def test_a_pc_gets_its_gpus_nodes_its_sound_card_and_leaves_power_to_the_host():
         'for n in "$BY"/pci-*; do set -- "$@" --device "$(readlink -f "$n")"; done',  # the display and render nodes
         "sound=${UNOS_KIOSK_PC_SOUND:-}",  # the card the PC names while it is there, else the HDMI of Intel's HD Audio
         'grep -q "\\[${sound%%,*} *\\]" /proc/asound/cards 2>/dev/null || sound=PCH,3',
-        'set -- "$@" -e UNOS_KIOSK_POWER=host -e UNOS_KIOSK_SOUND="$sound"']
+        'set -- "$@" -e UNOS_KIOSK_SOUND="$sound"',
+        # The kitchen PC's settings: its logind suspends it. A PC with UNOS turns the screen off, as a board does
+        # (ADR-0527).
+        '[ "${UNOS_KIOSK_POWER:-}" != host ] || set -- "$@" -e UNOS_KIOSK_POWER=host']
 
 
 @pytest.mark.skipif(RK3588, reason="the RK3588's branch comes first, where /dev/mpp_service is")
@@ -1699,6 +1705,42 @@ def test_the_pc_sleeps_after_ten_idle_minutes():
     assert "UNOS_KIOSK_SLEEP_AFTER=15 UNOS_KIOSK_IDLE_SLEEP=600" in (TV / "pc" / "unos-kiosk-local.conf").read_text()
 
 
+def test_the_kitchen_pc_leaves_power_to_its_logind():
+    # Its logind suspends it (unos-kiosk-pc-power.conf), so the container leaves the key alone (ADR-0527).
+    assert "Environment=UNOS_KIOSK_POWER=host" in (TV / "pc" / "unos-kiosk-local.conf").read_text().splitlines()
+
+
+def test_the_data_folder_is_on_the_system_disk_and_only_roots():
+    # A host that installed UNOS keeps the sign-in, the cookies and the volume in /var/lib/unos/kiosk, pool or
+    # none (ADR-0527); the boards' and the PCs' own settings name another folder (local.conf).
+    script = HOST_SCRIPT.read_text()
+
+    assert "DATA=${UNOS_KIOSK_DATA:-/var/lib/unos/kiosk}" in script.splitlines()
+    assert re.search(r"^watch\(\) \{\n(?:.*\n)*?  mkdir -p -m 0700 \"\$DATA\"\n", script, re.M)
+
+
+def test_what_no_image_sees_is_named_as_kiosk_sh_reads_it_and_no_recipe_copies_it():
+    # deploy/kiosk.sh image_key leaves these out of the image's name (ADR-0527): a name of tv/ itself per line,
+    # no pattern, which it compares with the first component of each path; Docker leaves them out of the build,
+    # so that a recipe that copies one fails instead of naming no new image for its change.
+    lines = [line for line in (TV / ".dockerignore").read_text().splitlines() if line and not line.startswith("#")]
+    assert lines and len(set(lines)) == len(lines)
+    for name in lines:
+        assert re.fullmatch(r"[A-Za-z0-9._-]+", name) and (TV / name).exists(), name
+    assert {"AGENTS.md", "pc", "pi", "unos-kiosk-host.sh"} <= set(lines)
+    for recipe in TV.glob("Dockerfile*"):
+        for match in re.finditer(r"^COPY (?!--from)(.+) \S+$", recipe.read_text(), re.M):
+            for source in match.group(1).split():
+                assert source.split("/")[0] not in lines, (recipe.name, source)
+
+
+def test_the_caches_are_in_the_containers_tmpfs():
+    loop = (TV / "unos-kiosk.sh").read_text()
+
+    assert "export XDG_DATA_HOME=/data/share XDG_CACHE_HOME=/cache" in loop.splitlines()
+    assert "/data/cache" not in loop
+
+
 def test_the_pcs_remote_keeps_its_power_key_for_logind_which_suspends_the_pc():
     logind = configparser.ConfigParser(interpolation=None)
     logind.optionxform = str  # type: ignore[assignment,method-assign]
@@ -1794,6 +1836,11 @@ def test_every_fetched_source_is_pinned_by_its_full_commit(name, pinned, fetched
     assert sorted(re.findall(r"git fetch -q --depth 1 (\S+) \"\$(\w+)\"", text)) == fetched
     if "LIBMALI_COMMIT" in pinned:
         assert "https://raw.githubusercontent.com/JeffyCN/mirrors/$LIBMALI_COMMIT" in text
+        # Arm's licence of libmali allows the published image only with a copy of the licence (ADR-0527), from
+        # the same commit, which the final stage copies with the library.
+        assert ('curl -fsSL -o /opt/mali/END_USER_LICENCE_AGREEMENT.txt "$base/END_USER_LICENCE_AGREEMENT.txt"'
+                in text)
+        assert "COPY --from=rockchip /opt/mali /opt/mali" in text
     assert re.findall(r"git apply /src/(\S+)", text) == patches
     for patch in patches:  # the DRM platform only, the one library rebuilt from Cog's tree
         touched = re.findall(r"^diff --git a/(\S+) b/", (TV / patch).read_text(), re.M)

@@ -1,13 +1,16 @@
 ---
-status: accepted
+status: superseded
 date: 2026-12-13
 area: deploy
 decided-by: owner
+superseded-by: ADR-0527
 ---
 
 # ADR-0520: An update of UNOS builds the HDMI kiosk on the hosts that run it, and no kiosk image is published
 
 ## Context
+
+Superseded by ADR-0527: a release publishes the kiosk images of the PC, the BPI-W3 and the Raspberry Pi 4, which `kiosk.sh apply` pulls, and install.sh installs the kiosk on a host with UNOS.
 
 The HDMI kiosk is no part of a release (ADR-0510): each host builds its image and gets its host pieces by hand. On 2026-12-13 the fix of ADR-0518 so reached the kitchen PC only, and the owner asked why such small fixes get no patch release. A release publishes `unos-supervisor` and `unos-webui` alone (ADR-0458), so it would bring the boards nothing. The sources do arrive with it: a board's `/opt/unos` is a git checkout at the release's tag (ADR-0508), `tv/` included.
 

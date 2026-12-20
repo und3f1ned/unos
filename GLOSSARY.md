@@ -325,13 +325,15 @@ statistics database.
 **HDMI kiosk**: The menu of YouTube TV and of the videos of the pools and of the kiosk's network
 shares that a board, the kitchen's mini PC (ADR-0513) or a Raspberry Pi 400 (ADR-0521) shows on
 its HDMI display while one is connected, instead of the OS console: Cog on DRM in the container `unos-kiosk`, started by the host's
-`unos-kiosk.service` and driven by a BLE air-mouse remote, built from `tv/`. No image of it is
-published: an update of UNOS builds it on a host that runs it (ADR-0510, ADR-0520). Avoid: TV app, media center, kiosk mode (a browser's).
+`unos-kiosk.service` and driven by a BLE air-mouse remote, built from `tv/`. install.sh installs it
+on a host with UNOS that it is made for (ADR-0527). Avoid: TV app, media center, kiosk mode (a browser's).
 
-**Kiosk image**: The image `unos-kiosk:latest` that a host of the kiosk builds from `tv/`: the BPI-F3
-from `tv/Dockerfile`, the BPI-W3 from `tv/Dockerfile.rk3588`, the kitchen PC from
-`tv/Dockerfile.x86`, a Raspberry Pi 4 from `tv/Dockerfile.bcm2711`, all with the same kiosk files
-(ADR-0510, ADR-0513, ADR-0521). Avoid: Cog image.
+**Kiosk image**: The image `unos-kiosk:latest` of a host of the kiosk, from `tv/`: the BPI-F3's from
+`tv/Dockerfile`, the BPI-W3's from `tv/Dockerfile.rk3588`, a PC's from `tv/Dockerfile.x86`, a
+Raspberry Pi 4's from `tv/Dockerfile.bcm2711`, all with the same kiosk files (ADR-0510, ADR-0513,
+ADR-0521). A release publishes all but the BPI-F3's as `unos-kiosk-<recipe>:<key>`, the key of what of `tv/` its build
+sees (`deploy/kiosk.sh key`), which a
+host of a release pulls; the BPI-F3 builds its own (ADR-0527). Avoid: Cog image.
 
 **Kiosk's network shares**: The SMB shares of the LAN that the HDMI kiosk's video list shows under
 its network entry: those of the hosts that answer a unicast mDNS query for `_smb._tcp`, or whose

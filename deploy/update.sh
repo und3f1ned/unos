@@ -15,7 +15,7 @@
 # backup's database is put back, and the previous images and checkout start
 # again. Only one update runs at a time (a flock on /run/unos-update.lock).
 # On a host that runs the HDMI kiosk, kiosk.sh of the release follows
-# (ADR-0520).
+# (ADR-0527).
 #
 # The in-app updater of System > Updates runs it too
 # (supervisor/src/updates/installer.py), without a terminal:
@@ -921,9 +921,10 @@ print_completion() {
 }
 
 # The HDMI kiosk of a host that runs it (tv/): the new checkout's kiosk.sh
-# builds its image and installs its host pieces (ADR-0520). In a unit of its
-# own, since a full build takes minutes: UNOS is updated whatever becomes of
-# the kiosk. A release from before kiosk.sh leaves the kiosk as it is.
+# pulls or builds its image and installs its host pieces (ADR-0527), from the
+# registry of UNOS's images. In a unit of its own, since a pull or a full build
+# takes minutes: UNOS is updated whatever becomes of the kiosk. A release from
+# before kiosk.sh leaves the kiosk as it is.
 start_kiosk_update() {
     local script="$UNOS_INSTALL_DIR/deploy/kiosk.sh" unit
     [ -e "$KIOSK_UNIT_FILE" ] && [ -x "$script" ] || return 0
@@ -932,7 +933,7 @@ start_kiosk_update() {
     # there. After=: a shutdown stops it before Docker, which putting the old
     # kiosk back needs.
     if systemd-run --unit="$unit" --description="UNOS: the HDMI kiosk of $NEW_VERSION" --collect --quiet \
-        --property=After=docker.service --setenv=HOME=/root "$script" apply; then
+        --property=After=docker.service --setenv=HOME=/root --setenv=UNOS_REGISTRY="$UNOS_REGISTRY" "$script" apply; then
         log_info "The HDMI kiosk of $NEW_VERSION follows, if it changed: journalctl -u $unit"
     else
         log_warn "The update of the HDMI kiosk did not start. Run it by hand: sudo $script apply"

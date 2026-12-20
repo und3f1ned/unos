@@ -2170,7 +2170,8 @@ def test_ubuntu_latest_is_the_ubuntu_of_githubs_runner():
     release = dict(line.split("=", 1) for line in Path("/etc/os-release").read_text().splitlines() if "=" in line)
     runs_on = {job.get("runs-on") for path in WORKFLOWS.glob("*.yml") for job in _workflow(path.name)["jobs"].values()}
 
-    assert runs_on == {"ubuntu-latest"}
+    # And the release's kiosk images of arm64, each built on GitHub's arm64 runner, whose Ubuntu is in its name.
+    assert runs_on == {"ubuntu-latest", "${{ matrix.runner }}"}
     assert (release["ID"], release["VERSION_ID"].strip('"')) == ("ubuntu", UBUNTU_LATEST)
 
 

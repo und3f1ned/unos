@@ -12,6 +12,14 @@ features (SMB access per user and per share, volumes, copy and move in the file
 manager, encrypted backup uploads, health checks, CI checks).
 
 ### Added
+- **The HDMI kiosk ships with UNOS** (ADR-0527): `install.sh` installs it, once UNOS runs, on a host
+  with an HDMI output and a SpacemiT K1, an RK3588 with Mali's kbase driver, a Raspberry Pi 4 or Intel
+  graphics; `UNOS_KIOSK=0` installs none, and a kiosk that fails leaves UNOS installed with the
+  command that tries again (`deploy/kiosk.sh install`). A release publishes the kiosk images of a PC,
+  an RK3588 board and a Raspberry Pi on GHCR, named by a key of what of `tv/` an image sees, which an
+  update pulls instead of building them; the BPI-F3 builds its own. Its sign-in, cookies and volume are in
+  `/var/lib/unos/kiosk`, which `uninstall.sh` removes, and its caches in RAM. On a PC with UNOS the
+  remote's Power turns the screen off, as on a board, instead of powering the host off.
 - **The driver of a Google Coral Edge TPU on PCIe** (ADR-0524): on a host with a mini PCIe or M.2
   Coral that has no driver, `install.sh` installs `dkms`, `gcc` and the kernel's headers with their
   meta package, and builds Google's gasket-driver (its last commit, checked by SHA-256) with UNOS's

@@ -44,12 +44,18 @@
   stopped in that step can run again; its tests run stubs of them, never the host's own, and put a
   folder of their own in place of the system folders that the script adds to PATH (ADR-0378).
   There are no upgrade paths from older UNOS versions (ADR-0207).
-- `kiosk.sh` also runs as root, on a host with the HDMI kiosk (`tv/`, ADR-0520): `update.sh` starts
+- `kiosk.sh` also runs as root, on a host with the HDMI kiosk (`tv/`, ADR-0527): `install.sh` runs
+  `kiosk.sh install` last, unless `UNOS_KIOSK=0`, which gives a host with UNOS and an HDMI output that the
+  kiosk is made for its first kiosk (exit status 3 for any other host, which install.sh takes for no
+  kiosk, and a warning for a failure, which leaves UNOS installed); `update.sh` starts
   `kiosk.sh apply` of the new checkout last, in the unit `unos-kiosk-update-<time>`, where
-  `/etc/systemd/system/unos-kiosk.service` exists. It builds the kiosk image from the commit's `tv/` beside
-  the running one, installs the host pieces that differ, restarts the kiosk once, and puts the old
-  one back when it does not stay up. A board that keeps Docker's images on its system disk builds
-  nothing; a PC and a Raspberry Pi build on their one disk. `kiosk.sh update` is for the kitchen PC
+  `/etc/systemd/system/unos-kiosk.service` exists. It brings the kiosk image of the commit's `tv/` beside
+  the running one: on a release, a PC, a BPI-W3 and a Raspberry Pi pull the image that release.yml's job
+  `kiosk` published for that key (`kiosk.sh key`: `tv/` without what `tv/.dockerignore` keeps out of the
+  build) as `unos-kiosk-<recipe>:<key>`, and the K1, and every host between two
+  releases, builds it. It installs the host pieces that differ, restarts the kiosk once, and puts the old
+  one back when it does not stay up. A board that keeps Docker's images on its system disk takes no
+  image; a PC and a Raspberry Pi keep it on their one disk. `kiosk.sh update` is for the kitchen PC
   and the Raspberry Pi 400 (ADR-0521), which have no UNOS. It never prunes: it removes only
   `unos-kiosk` images of its own. A change of `update.sh` itself takes effect from the release after, as
   an update runs the script of the version before.

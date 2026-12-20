@@ -45,6 +45,11 @@ SUPERVISOR_START_TIMEOUT=680
 # Arguments of `docker compose up`, with --wait-timeout where Compose has it
 # (set by check_compose_wait).
 COMPOSE_UP_ARGS=(-d)
+# The HDMI kiosk (tv/, ADR-0527): installed where it is made for the host,
+# unless UNOS_KIOSK=0. What became of it (install_kiosk): installed, none
+# (UNOS_KIOSK=0, or not made for the host) or failed.
+UNOS_KIOSK="${UNOS_KIOSK:-1}"
+KIOSK_STATE=""
 
 # Logging
 log_info() { echo -e "${BLUE}[INFO]${NC} $1"; }
@@ -1062,7 +1067,51 @@ print_completion() {
     echo "  - Restart:        systemctl restart unos"
     echo "  - Update:         $UNOS_INSTALL_DIR/deploy/update.sh"
     echo ""
+    print_kiosk_notice
     print_coral_notice
+}
+
+# The HDMI kiosk, once UNOS runs, so that UNOS serves while its image is pulled
+# or built (ADR-0527): `deploy/kiosk.sh install` of the checkout, which says
+# why a host gets none. A kiosk that fails leaves UNOS installed.
+install_kiosk() {
+    if [ "$UNOS_KIOSK" = 0 ]; then
+        log_info "No HDMI kiosk: UNOS_KIOSK=0"
+        KIOSK_STATE=none
+        return 0
+    fi
+    local script="$UNOS_INSTALL_DIR/deploy/kiosk.sh" status=0
+    # A release from before kiosk.sh, as update.sh has it.
+    if [ ! -x "$script" ]; then
+        log_info "No HDMI kiosk: this release does not install one"
+        KIOSK_STATE=none
+        return 0
+    fi
+    log_info "Installing the HDMI kiosk..."
+    "$script" install || status=$?
+    case $status in
+        0)
+            KIOSK_STATE=installed
+            log_success "HDMI kiosk installed"
+            ;;
+        3) KIOSK_STATE=none ;;
+        *)
+            KIOSK_STATE=failed
+            log_warn "The HDMI kiosk was not installed (the reason is above); UNOS is. To try again: sudo $UNOS_INSTALL_DIR/deploy/kiosk.sh install"
+            ;;
+    esac
+}
+
+# The remote of a kiosk installed now: a USB dongle plugged in before the
+# kiosk's power rule was there keeps its Power for logind, which would power
+# off the host, until it is plugged in again (tv/AGENTS.md).
+print_kiosk_notice() {
+    [ "$KIOSK_STATE" = installed ] || return 0
+    echo "HDMI kiosk: a menu of YouTube and the videos on the pools, on a display"
+    echo "connected to HDMI. Plug in the remote's USB dongle now, or plug it in again"
+    echo "if it was in during the installation: until then its Power button powers"
+    echo "off this host instead of turning the screen off. UNOS_KIOSK=0 installs no kiosk."
+    echo ""
 }
 
 # Main installation flow
@@ -1091,6 +1140,7 @@ main() {
     create_systemd_service
     stop_smartd
     wait_for_services
+    install_kiosk
     print_completion
 }
 
