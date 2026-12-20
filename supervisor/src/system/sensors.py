@@ -1,9 +1,18 @@
-"""The one temperature that the dashboard shows: the host's CPU or SoC (ADR-0346).
+"""The host's temperature sensors: the one temperature that the dashboard shows, the host's CPU or
+SoC (ADR-0346), and the groups that the API lists.
 
 The stats message of `/ws/v1/events` (`cpu.temperature`) takes it from `cpu_temperature`;
-`/api/v1/system/temperatures` lists every sensor.
+`/api/v1/system/temperatures` lists every sensor. Both read the groups of `sensor_groups`, without
+the readings that are no temperature, and the API's thresholds pass through `limit` (ADR-0529).
 """
+from typing import Any
+
 import psutil
+
+# No part has a limit above this, in degrees Celsius. An NVMe drive reports a threshold that nobody
+# set as FFFFh kelvin, the NVMe specification's default for its sensors other than the Composite,
+# which the kernel gives as 65261.85 degrees (ADR-0529).
+HIGHEST_LIMIT = 200.0
 
 # The sensor groups of a CPU or SoC, as psutil names them, in order of preference, each with the
 # labels of the readings that stand for the whole chip, in order of preference; a group without
@@ -27,14 +36,38 @@ CPU_SENSORS: tuple[tuple[str, tuple[str, ...]], ...] = (
 )
 
 
+def is_stub(group: str, current: float) -> bool:
+    """Whether a reading is a firmware's stand-in, no temperature: an ACPI thermal zone (acpitz)
+    that reads exactly 0 degrees, as the BIOS of a Qotom Q20321G9 answers idle and at a full load
+    of the CPU (ADR-0529)."""
+    return group == "acpitz" and current == 0.0
+
+
+def limit(value: float | None) -> float | None:
+    """A driver's threshold in degrees Celsius, or None for one it gives as 0 or less, or above
+    HIGHEST_LIMIT: no limit (ADR-0529)."""
+    return value if value is not None and 0 < value <= HIGHEST_LIMIT else None
+
+
+def sensor_groups() -> dict[str, list[Any]]:
+    """psutil's sensor groups by name, with their readings in its order, but the stubs (is_stub);
+    a group left without a reading is left out. Raises what psutil raises (it has no
+    sensors_temperatures on macOS)."""
+    groups = {}
+    for name, readings in psutil.sensors_temperatures().items():
+        kept = [reading for reading in readings if not is_stub(name, reading.current)]
+        if kept:
+            groups[name] = kept
+    return groups
+
+
 def cpu_temperature() -> float | None:
     """The temperature of the host's CPU or SoC in degrees Celsius: the reading of the first group
-    of CPU_SENSORS that psutil lists; on a host without one, the first reading of the first group
-    psutil lists, which may be another chip's or a disk's. None on a host without sensors, or when
-    they cannot be read (psutil has no sensors_temperatures on macOS)."""
+    of CPU_SENSORS that sensor_groups lists; on a host without one, the first reading of its first
+    group, which may be another chip's or a disk's. None on a host without sensors, or when they
+    cannot be read."""
     try:
-        groups = {name.replace("-", "_"): readings
-                  for name, readings in psutil.sensors_temperatures().items() if readings}
+        groups = {name.replace("-", "_"): readings for name, readings in sensor_groups().items()}
     except Exception:
         return None
     for name, labels in CPU_SENSORS:

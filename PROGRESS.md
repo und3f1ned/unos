@@ -6,6 +6,10 @@ significant step. Features and their state live in `feature-list.json`, decision
 
 ## Now
 
+- On 2026-12-20 (Log): the temperature API lists no ACPI zone that its firmware leaves at 0 °C and no
+  threshold above 200 °C, `system.temperature-stub-values` with ADR-0529, found by the thermal test of the
+  owner's Qotom Q20321G9 (Atom C3558R). The web UI's list of every sensor is open: `system.temperatures-page`.
+  The same test found the SoC cool with its heatsink and fan, and the NVMe drive 5 °C short of its warning.
 - On 2026-12-20 (Log): the HDMI kiosk ships with UNOS, `deploy.kiosk-ship` with ADR-0527: install.sh
   installs it, a release publishes its images but the K1's, its data is in `/var/lib/unos/kiosk`. The pull
   is checked at the first release that has the job `kiosk`.
@@ -919,6 +923,56 @@ Open owner actions:
     turning the screen off, and a reboot check.
 
 ## Log
+
+### 2026-12-20: The Qotom Q20321G9 (Atom C3558R): UNOS, its sensors and the temperature API (system.temperature-stub-values, ADR-0529)
+
+- The owner's Qotom Q20321G9-S10: an Atom C3558R (Denverton, 4 cores, 2.4 GHz without turbo, 17 W), 8 GB of
+  DDR4 ECC SO-DIMM, an SK hynix BC501 NVMe drive of 256 GB, five Intel I225-V (rev 03) and the SoC's X553
+  (two 10 GbE SFP+ and two 2.5 GbE ports), and VGA only (an ASPEED AST1150 bridge). Debian 13.8 (kernel
+  6.12.122) from the netinst image; its installer reported every mirror as not answering until the owner
+  fixed the LAN's IPv6 (its router advertised the IPv6 tunnel's prefix but routed nothing from the LAN).
+- UNOS v0.1.5 by `deploy/install.sh` of `main`: health 200 over HTTPS; v0.1.5 has no `kiosk.sh`, so no kiosk.
+  `deploy/kiosk.sh install` of a clone of `main` on the board answered "no HDMI kiosk for this host", exit
+  status 3, and installed nothing: its only output is `card0-VGA-1`, as ADR-0527 has it.
+- Its temperature sensors: coretemp (Package id 0 and Core 2, 6, 8 and 12; IA32_TEMPERATURE_TARGET gives
+  TjMax 91 °C, with "high" 71 °C at its fan offset of 20), the NVMe drive's Composite (warning 80.85,
+  critical 81.85 °C) and Sensor 1 and 2 (Sensor 2, its controller, 9 to 10 °C above the Composite), and the
+  DIMM's jc42 (TSE2004, thresholds unset). The ACPI zone reads 0 °C at every load. sensors-detect finds no
+  Super I/O, EC or IPMI; the iSMT SMBus has no device. No sensor: the I225-Vs (igc gives none), the X553 (in
+  the SoC), the ASPEED chip, the VRMs, the board and the power supply. No SFP module was fitted. The kernel
+  has no `thermal_throttle` folder on this board; IA32_THERM_STATUS and IA32_PACKAGE_THERM_STATUS give the
+  throttle log bits instead. RAPL gives the SoC's and the DRAM's power.
+- UNOS showed the CPU's 45 °C on the dashboard and the NVMe drive's Composite on Disk Health; the API also
+  listed the ACPI zone at 0 °C and Sensor 1 and 2 with thresholds of 65261.85 °C, the drive's unset FFFFh
+  kelvin. `system.temperature-stub-values` (ADR-0529) leaves both out; tests in `test_system.py`, each failed
+  first; the branch's `sensors.py` run against the board's sensors in its supervisor container listed them
+  right. `make check` passed. The review in a fresh context found nothing blocking; its findings are fixed
+  (the ledger entry lists them). The page that would show the DIMM and the drive's own sensors is
+  `system.temperatures-page`, open: where it goes is the owner's choice.
+- The thermal test, for the owner, who has fitted the SoC with a plain heatsink on a thermal pad: the board
+  open on a table at 22.9 °C, a 120 mm fan blowing down on the heatsink; the NVMe drive sits on the board's
+  underside, out of that air. Each load ran under a watchdog that stopped it at 95 °C on a core, 79 °C on the
+  drive's Composite or 85 °C (90 °C for the write runs) on its Sensor 2; samples every 10 s. Peak °C:
+
+  | Load (W of the SoC by RAPL) | Package | Cores | NVMe Composite / Sensor 2 | DIMM |
+  | --- | --- | --- | --- | --- |
+  | Idle, 20 min (8.4 W) | 46 | 43 | 54 / 64 | 38 |
+  | stress-ng on 4 cores, 30 min (15.2 W) | 67 | 67 | 58 / 67 | 45 |
+  | NVMe sequential reads, 1.34 GB/s (8.5 W) | 47 | 44 | 77 / 86 (stopped at 6 min) | 40 |
+  | NVMe random 70 % writes, 342 + 147 MB/s, 5 min (8.8 W) | 47 | 45 | 76 / 85 | 39 |
+  | 4 cores, 280 MB/s reads and iperf3, 20 min (14.3 W) | 66 | 66 | 64 / 72 | 46 |
+  | Limit | TjMax 91 | 91 | warning 80.85, critical 81.85 / none | 85 (JEDEC) |
+
+- The SoC with the fan: 2400 MHz on every core throughout, the throttle log bits of IA32_THERM_STATUS and
+  IA32_PACKAGE_THERM_STATUS clear after all runs, steady within 2 °C after about 8 minutes, back to 46 °C
+  about 7 minutes after the load; 2.9 °C/W from die to room. The drive heats from 54 to 76 °C in 3 minutes
+  of full reads or writes and levels off 5 °C below its warning temperature in a 23 °C room, so in a case it
+  would reach it; its SMART counters of warning time and thermal management stayed 0, its speed steady.
+- Not measured: the board in its case (the owner plans an exhaust fan), and the board with the fan off,
+  which needs the owner at the board. The network ran through an SSH tunnel, as the workstation's
+  firewall answers only SSH: 0.97 Gbit/s in and 0.24 out at the combined load, short of the link's 2.5. No
+  SFP module was fitted. The SoC's X553 counts in the package temperature; the I225-Vs (rated 0 to 70 °C
+  ambient), the ASPEED chip, the VRMs and the power supply have no sensor.
 
 ### 2026-12-20: The dependency updates of 2026-12-19, but FastAPI (ADR-0528)
 

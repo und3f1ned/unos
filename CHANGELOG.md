@@ -651,6 +651,10 @@ manager, encrypted backup uploads, health checks, CI checks).
   a balance or a disk's removal that runs shows a pulsing dot in place of a spinner.
 
 ### Fixed
+- **The temperature API lists no stand-in readings and no unset thresholds** (ADR-0529).
+  `GET /api/v1/system/temperatures` no longer lists an ACPI thermal zone that its firmware leaves at
+  0 °C, and the dashboard does not fall back to one. A threshold above 200 °C is now null, such as
+  the 65261.85 °C (FFFFh kelvin) of an NVMe drive's threshold that nobody set.
 - **The Raspberry Pi's kiosk keeps its sound when the TV comes on** (ADR-0523). A TV that dropped
   HDMI's hot plug for a moment had the Pi's kernel forget the display's EDID, and a screen turned
   on just then went to DVI mode, which carries no sound, until the next time it was turned on. The
