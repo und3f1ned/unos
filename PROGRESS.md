@@ -6,6 +6,9 @@ significant step. Features and their state live in `feature-list.json`, decision
 
 ## Now
 
+- On 2026-12-20 (Log): the temperature API lists no ACPI zone that its firmware leaves at 0 °C and no
+  threshold above 200 °C, `system.temperature-stub-values` with ADR-0529, found by the thermal test of the
+  owner's Qotom Q20321G9 (Atom C3558R). The web UI's list of every sensor is open: `system.temperatures-page`.
 - On 2026-12-20 (Log): the HDMI kiosk ships with UNOS, `deploy.kiosk-ship` with ADR-0527: install.sh
   installs it, a release publishes its images but the K1's, its data is in `/var/lib/unos/kiosk`. The pull
   is checked at the first release that has the job `kiosk`.
@@ -919,6 +922,32 @@ Open owner actions:
     turning the screen off, and a reboot check.
 
 ## Log
+
+### 2026-12-20: The Qotom Q20321G9 (Atom C3558R): UNOS, its sensors and the temperature API (system.temperature-stub-values, ADR-0529)
+
+- The owner's Qotom Q20321G9-S10: an Atom C3558R (Denverton, 4 cores, 2.4 GHz without turbo, 17 W), 8 GB of
+  DDR4 ECC SO-DIMM, an SK hynix BC501 NVMe drive of 256 GB, five Intel I225-V (rev 03) and the SoC's X553
+  (two 10 GbE SFP+ and two 2.5 GbE ports), and VGA only (an ASPEED AST1150 bridge). Debian 13.8 (kernel
+  6.12.122) from the netinst image; its installer reported every mirror as not answering until the owner
+  fixed the LAN's IPv6 (its router advertised the IPv6 tunnel's prefix but routed nothing from the LAN).
+- UNOS v0.1.5 by `deploy/install.sh` of `main`: health 200 over HTTPS; v0.1.5 has no `kiosk.sh`, so no kiosk.
+  `deploy/kiosk.sh install` of a clone of `main` on the board answered "no HDMI kiosk for this host", exit
+  status 3, and installed nothing: its only output is `card0-VGA-1`, as ADR-0527 has it.
+- Its temperature sensors: coretemp (Package id 0 and Core 2, 6, 8 and 12; IA32_TEMPERATURE_TARGET gives
+  TjMax 91 °C, with "high" 71 °C at its fan offset of 20), the NVMe drive's Composite (warning 80.85,
+  critical 81.85 °C) and Sensor 1 and 2 (Sensor 2, its controller, 9 to 10 °C above the Composite), and the
+  DIMM's jc42 (TSE2004, thresholds unset). The ACPI zone reads 0 °C at every load. sensors-detect finds no
+  Super I/O, EC or IPMI; the iSMT SMBus has no device. No sensor: the I225-Vs (igc gives none), the X553 (in
+  the SoC), the ASPEED chip, the VRMs, the board and the power supply. No SFP module was fitted. The kernel
+  has no `thermal_throttle` folder on this board; IA32_THERM_STATUS and IA32_PACKAGE_THERM_STATUS give the
+  throttle log bits instead. RAPL gives the SoC's and the DRAM's power.
+- UNOS showed the CPU's 45 °C on the dashboard and the NVMe drive's Composite on Disk Health; the API also
+  listed the ACPI zone at 0 °C and Sensor 1 and 2 with thresholds of 65261.85 °C, the drive's unset FFFFh
+  kelvin. `system.temperature-stub-values` (ADR-0529) leaves both out; tests in `test_system.py`, each failed
+  first; the branch's `sensors.py` run against the board's sensors in its supervisor container listed them
+  right. `make check` passed. The review in a fresh context found nothing blocking; its findings are fixed
+  (the ledger entry lists them). The page that would show the DIMM and the drive's own sensors is
+  `system.temperatures-page`, open: where it goes is the owner's choice.
 
 ### 2026-12-20: The dependency updates of 2026-12-19, but FastAPI (ADR-0528)
 

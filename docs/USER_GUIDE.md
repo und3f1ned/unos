@@ -314,7 +314,8 @@ Right after the page opens, the CPU can show 0% and the network and disk rates
 - **Temperature** - The temperature of the CPU (Intel, AMD) or of the SoC of
   an ARM board, such as a Raspberry Pi or an RK3588. On a host where UNOS does
   not recognize the CPU's sensor, the first sensor the host lists, which may be
-  a disk's; **No reading** on a host without sensors.
+  a disk's, but not an ACPI zone that its firmware leaves at 0 °C; **No
+  reading** on a host without sensors.
 
 ### Storage pools
 Shows the used and total space of the mounted pools, then each pool with its

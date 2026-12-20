@@ -2906,6 +2906,40 @@
       "notes": "The code is done (ADR-0346): src/system/sensors.py chooses the CPU's or SoC's sensor by its name (coretemp Package id 0, k10temp Tdie else Tctl, cpu_thermal, soc_thermal, package_thermal; '-' read as '_'), else the first group, for both /system/stats (cpu_temperature) and the stats message (cpu.temperature); tests/test_system.py TestDashboardTemperature, and dashboard.spec.ts shows the card with a temperature and N/A without one, through a fake socket (the stand-in has no sensors). Device check 2026-11-11 (tree 8ea5a08, before and after the reboot from the API at 23:22:13 UTC on 2026-11-11 (the boot of 23:23:10; both containers healthy by 23:23:59)): GET /system/stats answered cpu_temperature 44.384 and 43.461, the RK3588's soc_thermal as sysfs read it at the same moment (/sys/class/hwmon/hwmon0/temp1_input, 44.4 and 43.5 to 44.4 C), and no temperatures field; GET /system/temperatures listed the 7 thermal groups (soc, bigcore0, bigcore1, littlecore, center, gpu, npu), each within a degree of sysfs; 0.000 MiB on the SD card. The card renders that value, as dashboard.spec.ts shows through a fake socket; the stand-in has no sensors (step 3)."
     },
     {
+      "id": "system.temperature-stub-values",
+      "category": "system",
+      "description": "The temperature API and the dashboard leave out a reading that is no temperature and a threshold that is no limit",
+      "steps": [
+        "GET /api/v1/system/temperatures answers null for a threshold above 200 °C, such as the 65261.85 °C of an NVMe drive's threshold that nobody set",
+        "An ACPI thermal zone that reads exactly 0 °C is not listed, and the dashboard does not show it on a host without a known CPU sensor"
+      ],
+      "verified_by": [
+        "supervisor/tests/test_system.py"
+      ],
+      "passes": true,
+      "adr": [
+        "ADR-0529"
+      ],
+      "notes": "Found on 2026-12-20 on the owner's Qotom Q20321G9 (Atom C3558R, Debian 13.8, UNOS v0.1.5): its BIOS's acpitz reads 0 °C, and its SK hynix BC501's Sensor 1 and 2 have high and critical thresholds of 65261.85 °C (FFFFh K, unset; psutil copies high into critical). Built (ADR-0529): sensors.py's sensor_groups() without acpitz at exactly 0.0, read by cpu_temperature() and the endpoint, and limit() for high and critical. Not host-level: it only reads the sensors. Step 1 and 2: test_system.py TestTemperatures test_a_threshold_that_the_driver_leaves_unset_is_none, test_an_acpi_zone_that_its_firmware_leaves_at_0_degrees_is_left_out (also: another driver's 0 °C stays) and TestDashboardTemperature acpi-zone-left-at-0; each failed first on the old code. Checked on the Qotom: the branch's sensors.py, run in its v0.1.5 supervisor container against the host's real sensors, listed nvme (Composite 80.85/81.85, Sensor 1 and 2 without thresholds), jc42 and coretemp, and no acpitz; the dashboard's choice stayed coretemp's Package id 0. Review (fresh context, ADR-0017): nothing blocking; fixed: a test that the 0 °C rule is acpitz's alone, the numbering of unlabelled readings stated in the ADR and the label field, the NVMe threshold's origin (the drive's FFFFh, psutil's copy into critical), a wrong claim on TjMax, USER_GUIDE.md's fallback, and docstrings."
+    },
+    {
+      "id": "system.temperatures-page",
+      "category": "system",
+      "description": "The web UI lists every temperature sensor of the host with its limits",
+      "steps": [
+        "A page of System lists each sensor group of GET /api/v1/system/temperatures with its readings, high and critical thresholds",
+        "A reading at or above its high threshold stands out",
+        "A host without sensors shows that none are available"
+      ],
+      "verified_by": [],
+      "passes": false,
+      "adr": [
+        "ADR-0346",
+        "ADR-0529"
+      ],
+      "notes": "Open, from the thermal test of the owner's Qotom Q20321G9 on 2026-12-20: the owner wants to see the temperature of every part, and the web UI shows only the CPU's (the dashboard) and each disk's composite (Disk Health). There the API also lists the DIMM's jc42 sensor and the NVMe drive's Sensor 1 and 2 (Sensor 2, the controller, reads 9 to 10 °C above the composite), which no page shows. Where the list goes (Hardware, Health or Resource Monitor) is the owner's choice."
+    },
+    {
       "id": "system.network",
       "category": "system",
       "description": "System > Network shows the host's interfaces, DNS, gateway, routes and connections, and an administrator brings an interface up or down",

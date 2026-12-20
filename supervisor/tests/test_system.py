@@ -111,6 +111,44 @@ class TestTemperatures:
         assert result[0].sensors[0].high is None
         assert result[0].sensors[0].critical is None
 
+    @staticmethod
+    def listed(groups):
+        """What GET /api/v1/system/temperatures answers for these sensor groups."""
+        from src.system.router import get_temperatures
+        import asyncio
+
+        with patch("psutil.sensors_temperatures", create=True, return_value=groups):
+            return asyncio.run(get_temperatures())
+
+    def test_a_threshold_that_the_driver_leaves_unset_is_none(self):
+        """system.temperature-stub-values (ADR-0529): an NVMe drive reports a threshold that nobody
+        set as FFFFh kelvin, which the kernel gives as 65261.85 °C and psutil copies into critical,
+        as on the Sensor 1 and 2 of the SK hynix BC501 of a Qotom Q20321G9 (2026-12-20); no part has
+        a limit above 200 °C."""
+        groups = {"nvme": [
+            SimpleNamespace(label="Composite", current=53.85, high=80.85, critical=81.85),
+            SimpleNamespace(label="Sensor 1", current=63.85, high=65261.85, critical=65261.85),
+            SimpleNamespace(label="Sensor 2", current=60.0, high=200.0, critical=200.01),
+        ]}
+        composite, unset, at_the_bound = self.listed(groups)[0].sensors
+        assert (composite.high, composite.critical) == (80.85, 81.85)
+        assert (unset.current, unset.high, unset.critical) == (63.85, None, None)
+        assert (at_the_bound.high, at_the_bound.critical) == (200.0, None)
+
+    def test_an_acpi_zone_that_its_firmware_leaves_at_0_degrees_is_left_out(self):
+        """system.temperature-stub-values (ADR-0529): the BIOS of a Qotom Q20321G9 answers 0 °C for
+        its ACPI thermal zone, idle and at a full load of the CPU (2026-12-20): no temperature of
+        any part. A zone that reads anything else stays."""
+        coretemp = [SimpleNamespace(label="Package id 0", current=45.0, high=71.0, critical=91.0)]
+        result = self.listed({"acpitz": [_reading("", 0.0)], "coretemp": coretemp})
+        assert [group.name for group in result] == ["coretemp"]
+        # Unlabelled readings are numbered as they are listed.
+        result = self.listed({"acpitz": [_reading("", 0.0), _reading("", 27.8)]})
+        assert [(sensor.label, sensor.current) for sensor in result[0].sensors] == [("Sensor 0", 27.8)]
+        # The rule is the ACPI zone's alone: another driver's 0 °C stays.
+        result = self.listed({"drivetemp": [_reading("", 0.0)], "nvme": [_reading("Composite", 0.0)]})
+        assert [(group.name, group.sensors[0].current) for group in result] == [("drivetemp", 0.0), ("nvme", 0.0)]
+
     def test_get_temperatures_empty_on_error(self):
         """Test that empty list is returned on psutil error."""
         from src.system.router import get_temperatures
@@ -206,6 +244,12 @@ class TestDashboardTemperature:
             pytest.param(
                 {"acpitz": [_reading("", 27.8), _reading("", 29.8)], "nvme": _NVME},
                 27.8, id="unknown-first-group",
+            ),
+            # An ACPI zone that its firmware leaves at 0 °C is no sensor (ADR-0529): the first
+            # reading of the next group.
+            pytest.param(
+                {"acpitz": [_reading("", 0.0)], "nvme": _NVME},
+                41.9, id="acpi-zone-left-at-0",
             ),
             # A known group without its chip-wide label (k10temp of a CPU older than Zen): its
             # first reading.

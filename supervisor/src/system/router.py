@@ -12,7 +12,7 @@ from ..auth.utils import require_admin, verify_token
 from ..host import HostResult
 from ..openapi import ADMIN, BODY, SIGNED_IN, answer, errors
 from ..security.validators import validate_timezone
-from . import docker_data
+from . import docker_data, sensors
 
 # Read-only endpoints are available to every signed-in user;
 # anything that changes the host requires an administrator. Host commands go through
@@ -214,7 +214,9 @@ async def set_timezone(request: Request, data: TimezoneUpdate, user=Depends(requ
 class TemperatureSensor(BaseModel):
     """One temperature sensor, in degrees Celsius."""
 
-    label: str = Field(description="The sensor's label; Sensor <n> when the driver gives none.")
+    label: str = Field(
+        description="The sensor's label; when the driver gives none, Sensor <n>, n counting the group's listed readings from 0."
+    )
     current: float = Field(description="The temperature now.")
     high: float | None = Field(default=None, description="The driver's high threshold; null when it gives none.")
     critical: float | None = Field(
@@ -239,25 +241,21 @@ class TemperatureGroup(BaseModel):
     responses=errors(SIGNED_IN),
 )
 async def get_temperatures(_=Depends(verify_token)):
-    """The host's temperature sensors by driver; none when the host has none or they cannot be
+    """The host's temperature sensors by driver, without the readings that are no temperature and
+    the thresholds that are no limit (ADR-0529); none when the host has none or they cannot be
     read. Any signed-in user."""
     groups = []
     try:
-        sensors = psutil.sensors_temperatures()
-        for name, entries in sensors.items():
+        for name, entries in sensors.sensor_groups().items():
             sensor_list: list[TemperatureSensor] = []
             for entry in entries:
                 sensor_list.append(TemperatureSensor(
                     label=entry.label or f"Sensor {len(sensor_list)}",
                     current=entry.current,
-                    high=entry.high if entry.high and entry.high > 0 else None,
-                    critical=entry.critical if entry.critical and entry.critical > 0 else None
+                    high=sensors.limit(entry.high),
+                    critical=sensors.limit(entry.critical),
                 ))
-            if sensor_list:
-                groups.append(TemperatureGroup(
-                    name=name,
-                    sensors=sensor_list
-                ))
+            groups.append(TemperatureGroup(name=name, sensors=sensor_list))
     except Exception:
         pass
 
