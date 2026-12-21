@@ -936,7 +936,8 @@ Open owner actions:
   status 3, and installed nothing: its only output is `card0-VGA-1`, as ADR-0527 has it.
 - Its temperature sensors: coretemp (Package id 0 and Core 2, 6, 8 and 12; IA32_TEMPERATURE_TARGET gives
   TjMax 91 °C, with "high" 71 °C at its fan offset of 20), the NVMe drive's Composite (warning 80.85,
-  critical 81.85 °C) and Sensor 1 and 2 (Sensor 2, its controller, 9 to 10 °C above the Composite), and the
+  critical 81.85 °C), equal to its Sensor 1, and Sensor 2 (8 to 10 °C above the Composite; the drive does
+  not say what it measures), and the
   DIMM's jc42 (TSE2004, thresholds unset). The ACPI zone reads 0 °C at every load. sensors-detect finds no
   Super I/O, EC or IPMI; the iSMT SMBus has no device. No sensor: the I225-Vs (igc gives none), the X553 (in
   the SoC), the ASPEED chip, the VRMs, the board and the power supply. No SFP module was fitted. The kernel
@@ -950,9 +951,10 @@ Open owner actions:
   (the ledger entry lists them). The page that would show the DIMM and the drive's own sensors is
   `system.temperatures-page`, open: where it goes is the owner's choice.
 - The thermal test, for the owner, who has fitted the SoC with a plain heatsink on a thermal pad: the board
-  open on a table at 22.9 °C, a 120 mm fan blowing down on the heatsink; the NVMe drive sits on the board's
-  underside, out of that air. Each load ran under a watchdog that stopped it at 95 °C on a core, 79 °C on the
-  drive's Composite or 85 °C (90 °C for the write runs) on its Sensor 2; samples every 10 s. Peak °C:
+  open on a table at 22.9 °C, a 120 mm fan blowing gently across the whole board from its side; the NVMe
+  drive sits on the board's underside. Each load ran under a watchdog that stopped it at 95 °C on a core,
+  79 °C on the drive's Composite or 85 °C (90 °C for the write runs) on its Sensor 2, a margin of the test's
+  own, as the drive gives Sensor 2 no threshold; samples every 10 s. Peak °C:
 
   | Load (W of the SoC by RAPL) | Package | Cores | NVMe Composite / Sensor 2 | DIMM |
   | --- | --- | --- | --- | --- |
@@ -973,6 +975,14 @@ Open owner actions:
   firewall answers only SSH: 0.97 Gbit/s in and 0.24 out at the combined load, short of the link's 2.5. No
   SFP module was fitted. The SoC's X553 counts in the package temperature; the I225-Vs (rated 0 to 70 °C
   ambient), the ASPEED chip, the VRMs and the power supply have no sensor.
+- 2026-12-21, the owner asking why the drive runs hot: `nvme smart-log` gives the same Composite and Sensor 2
+  as the samples. Its APST is on (to PS4, 3.5 mW, after 100 ms idle), but the firmware leaves ASPM off on its
+  link, which both ends support at L1 and L1.2 (Link Control 0040; the platform's _OSC keeps LTR). A 1
+  written to the link's sysfs `l1_aspm` left L1 off under the kernel's ASPM policy `default`, so setpci set
+  Link Control to 0042 on root port 00:09.0, then on the drive, with the owner's yes, until the reboot, and back
+  to 0040 after. 20 minutes of idle each, the fan as before: the Composite 54 to 50 °C, Sensor 2 64 to
+  59 °C, the SoC's 8.41 to 8.40 W, no AER error, reads at 1.0 GB/s. L1 is worth 4 to 5 °C at idle and
+  nothing under load, when the link is busy; the drive still idles 12 °C above the DIMM.
 
 ### 2026-12-20: The dependency updates of 2026-12-19, but FastAPI (ADR-0528)
 
