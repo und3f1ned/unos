@@ -9,7 +9,8 @@ significant step. Features and their state live in `feature-list.json`, decision
 - On 2026-12-20 (Log): the temperature API lists no ACPI zone that its firmware leaves at 0 °C and no
   threshold above 200 °C, `system.temperature-stub-values` with ADR-0529, found by the thermal test of the
   owner's Qotom Q20321G9 (Atom C3558R). The web UI's list of every sensor is open: `system.temperatures-page`.
-  The same test found the SoC cool with its heatsink and fan, and the NVMe drive 5 °C short of its warning.
+  The same test found the SoC cool with its heatsink and fan, and the NVMe drive 5 °C short of its warning;
+  with a heatsink of its own (2026-12-21) the drive stays 28 °C below it.
 - On 2026-12-20 (Log): the HDMI kiosk ships with UNOS, `deploy.kiosk-ship` with ADR-0527: install.sh
   installs it, a release publishes its images but the K1's, its data is in `/var/lib/unos/kiosk`. The pull
   is checked at the first release that has the job `kiosk`.
@@ -983,6 +984,25 @@ Open owner actions:
   to 0040 after. 20 minutes of idle each, the fan as before: the Composite 54 to 50 °C, Sensor 2 64 to
   59 °C, the SoC's 8.41 to 8.40 W, no AER error, reads at 1.0 GB/s. L1 is worth 4 to 5 °C at idle and
   nothing under load, when the link is busy; the drive still idles 12 °C above the DIMM.
+- 2026-12-21, evening: the owner put a heatsink on the NVMe drive (its kind not told); the room and the fan
+  as on 2026-12-20, in the owner's words, and ASPM as the firmware sets it. The same loads under the same
+  watchdog, but each until its temperature held (the writes 5 minutes). Peak °C, without to with:
+
+  | Load | NVMe Composite / Sensor 2 | Package | DIMM |
+  | --- | --- | --- | --- |
+  | Idle, 17 min | 54 / 64 to 39 / 45 | 46 to 45 | 38 to 36 |
+  | NVMe sequential reads, 10 min | 77 / 86 (stopped at 6 min) to 53 / 57 | 47 to 49 | 40 to 38 |
+  | NVMe random 70 % writes, 353 + 151 MB/s, 5 min | 76 / 85 to 49 / 55 | 47 to 48 | 39 to 37 |
+  | 4 cores, 294 MB/s reads and iperf3, 19 min | 64 / 72 to 45 / 51 | 66 to 67 | 46 to 43 |
+
+  The SoC is as before, so the drive's 15 °C at idle and 19 to 27 °C under load are the heatsink's. The drive
+  needs no more cooling on the open board; the board in its case is still not measured.
+- The long reads ran at 1635 MB/s for 8 minutes, fell to 77 MB/s for about a minute with the drive at 52 °C,
+  then held about 1400; fresh reads after the test ran at 1645. No thermal management time, media error or
+  kernel error, so it is not heat; the cause is not known. The run without the heatsink had stopped earlier.
+- Two more findings on the board. Root port 00:10.0, of the I225-V in use, logged 16 correctable PCIe errors
+  (Replay Timer Timeout) in this boot and 8 in that of 2026-12-20, none uncorrected. Its RTC restarted from
+  2023-01-01 after the power was off, so its CMOS battery is likely dead or missing; NTP then set the clock.
 
 ### 2026-12-20: The dependency updates of 2026-12-19, but FastAPI (ADR-0528)
 
