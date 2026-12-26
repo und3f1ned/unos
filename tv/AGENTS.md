@@ -69,7 +69,9 @@ This folder is the build context of the four images, flat.
     `UNOS_KIOSK_LAN` that answer a unicast mDNS query for `_smb._tcp`, or whose port 445 accepts,
     named by DNS, and their shares that open as the user `guest` with an empty password, read
     through libsmbclient (`python3-smbc`) under the same rules, names hidden in any case
-    (ADR-0512);
+    (ADR-0512). A film of a share that stops answering waits for up to 5 minutes and goes on where it
+    stood. WebKit takes an answer that breaks off for the film's end, so the page asks `/api/film`
+    before it drops a film's place and starts the next one (ADR-0535);
   - `asound.conf`, sound to the HDMI card by its name, or to the card and device of
     `UNOS_KIOSK_SOUND` (`unos-kiosk.sh`), through alsa-lib's `hdmi` PCM on a Raspberry Pi's card (`vc4hdmi*`),
     which takes IEC958 subframes only; `kiosk-check.sh` prints what the container sees of the board's

@@ -6,11 +6,14 @@ significant step. Features and their state live in `feature-list.json`, decision
 
 ## Now
 
+- On 2026-12-26 (Log): a film in the kiosk outlives a network share that stops answering, `device.kiosk-share-gap` with
+  ADR-0535: it waits for up to 5 minutes and goes on where it stood. Checked on the kitchen PC's TV; the PC
+  keeps it with `kiosk.sh apply` from main once it is merged, the boards and the Raspberry Pi get it with their next
+  kiosk image.
 - On 2026-12-26 (Log): a film in the kiosk goes on by itself, and at once, after a jump, `device.kiosk-jump-hang` with
-  ADR-0534. The kitchen PC gets it with `sudo /srv/unos-kiosk/unos/deploy/kiosk.sh apply` from main once it is
-  merged, the boards and the Raspberry Pi with their next kiosk image. Found on the way and open,
-  `device.kiosk-share-gap`: a share that stops answering for more than 5 s ends the film as if it were over.
-  Also open: on the kitchen PC about half of the starts of a YouTube video had no sound for up to a minute, before
+  ADR-0534. The kitchen PC gets it with `sudo /srv/unos-kiosk/unos/deploy/kiosk.sh apply` from main,
+  the boards and the Raspberry Pi with their next kiosk image.
+  Open: on the kitchen PC about half of the starts of a YouTube video had no sound for up to a minute, before
   this change too; the cause is not known.
 - On 2026-12-26 (Log): the kitchen PC runs the kiosk of main 9845edcd under the names of ADR-0526, with a reboot
   check.
@@ -944,6 +947,32 @@ Open owner actions:
     and a reboot check. On the PC tty63 is in front after its reboot; that its keyboard is off was not tried.
 
 ## Log
+
+### 2026-12-26: A film outlives a share that stops answering (device.kiosk-share-gap, ADR-0535)
+
+- The cause was in `kiosk-media.py`: a read of the share that failed after 5 s broke the HTTP answer off, which WebKit takes
+  for the end of the file. The film now waits in the server, which opens the file again where it stood, and the page asks
+  `/api/film` before it takes an end for one.
+- Measured in the kitchen PC's container with a proxy between libsmbclient and the share, without the TV: a silent share
+  fails a read after 5.0 s and the file's close after 5.0 s more, a cut connection fails at once, and the same
+  context opens the file again once the host accepts.
+- Checked the same way with the new server and the real share, 48 MB of a film each time: silent for 10 s, the data came
+  again after 16.3 s; gone for 6 s, after 7.1 s; every byte was the same, and `/api/film` said `waiting` meanwhile.
+- The review in a fresh context found three small gaps, each fixed with a test: Back or Page down right after a false end lost
+  the film's place, a film lost after a jump to its start went back to its old place, and a jump while a NAS starts,
+  whose share is there before its files, gave up at once.
+- Checked on the kitchen PC's TV with an image built from this branch, in Only Lovers Left Alive over Wi-Fi; a rule of the
+  PC's firewall kept the kiosk from the share's port 445:
+  - Silent for 10 s from 0.2 s after a jump: the film stood for 15 s and went on by itself where it had jumped to. From
+    0.7 s and from 2.5 s after a jump, enough had been read ahead, and the film played on without a wait.
+  - Silent for 345 s from a jump: after 5 minutes WebKit fired `ended`, with the film's whole length as its place. The player
+    said that the share does not answer and started nothing. OK, once the share was back, went on at 2318.6 s,
+    where the film had stood.
+  - The film played to its real end: its place was gone, and the next film of the folder started.
+- Found on the TV and fixed: the text that the player waits came only after 10 s, over a black picture, since an SMB call that
+  waits holds the server. No answer for 1 s now counts as waiting; the text was then there within 8 s of the jump. The
+  progress bar, at the film's end, stayed under the last text: it is hidden now, which the page's tests alone show.
+- Not checked: the boards and the Raspberry Pi.
 
 ### 2026-12-26: A film goes on at once after a jump (device.kiosk-jump-hang, ADR-0534)
 
