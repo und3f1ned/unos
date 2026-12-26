@@ -572,7 +572,10 @@ and this index, and `make check-fast` runs it.
 | [0523](0523-on-a-raspberry-pi-the-kiosks-hdmi-port-stays-connected-and-its-hot-plug-is-ignored.md) | On a Raspberry Pi, the kiosk's HDMI port stays connected and its hot plug is ignored | accepted | 2026-12-19 |
 | [0525](0525-on-an-intel-gpu-before-skylake-the-kiosk-draws-with-cogs-gles-renderer-in-8-bit-colour-at-1080p-and-decodes-h264-on-i965.md) | On an Intel GPU before Skylake, the kiosk draws with Cog's GLES renderer in 8-bit colour at 1080p and decodes H.264 on i965 | accepted | 2026-12-19 |
 | [0526](0526-the-hdmi-kiosk-is-named-unos-kiosk-in-the-code-and-on-the-hosts.md) | The HDMI kiosk is named unos-kiosk in the code and on the hosts | accepted | 2026-12-20 |
-| [0530](0530-a-frame-that-comes-during-a-page-flip-waits-in-cogs-gles-renderer.md) | A frame that comes during a page flip waits in Cog's GLES renderer | accepted | 2026-12-26 |
+| [0530](0530-a-pause-in-the-kiosk-stops-the-sound-cards-stream-instead-of-pausing-it-in-the-card.md) | A pause in the kiosk stops the sound card's stream instead of pausing it in the card | accepted | 2026-12-26 |
+| [0531](0531-the-kiosk-keeps-a-video-files-own-subtitle-streams-from-webkit-and-streams-a-film-without-webkits-disk-buffer.md) | The kiosk keeps a video file's own subtitle streams from WebKit and streams a film without WebKit's disk buffer | accepted | 2026-12-16 |
+| [0532](0532-the-remotes-volume-goes-up-to-150-percent-for-films-whose-surround-sound-is-mixed-down.md) | The remote's volume goes up to 150 percent, for films whose surround sound is mixed down | accepted | 2026-12-16 |
+| [0533](0533-a-frame-that-comes-during-a-page-flip-waits-in-cogs-gles-renderer.md) | A frame that comes during a page flip waits in Cog's GLES renderer | accepted | 2026-12-26 |
 
 ## Testing
 

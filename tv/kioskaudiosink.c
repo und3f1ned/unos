@@ -7,12 +7,14 @@
  * A negative delay plays the sound earlier. WebKit sets ts-offset on its audio sink
  * too: that is added to the delay.
  * Before alsasink, the remote's volume: /tmp/unos-kiosk/volume ("level muted", the level 0 to
- * 100, from kiosk-keys.py) is followed as it changes, on a cubic scale. It is an audioamplify and
- * not a volume element: playbin takes an element with GstStreamVolume in its audio sink as its
- * own volume, so the page's video.volume, 1 at first, would replace the remote's level. The
- * page's volume is playbin's own, before this sink, and the two multiply
- * (ADR-0518). */
+ * MAX_LEVEL, from kiosk-keys.py) is followed as it changes, on a cubic scale: above 100 it
+ * amplifies, clipped at full scale, for a film's 5.1 sound, quiet once mixed down to stereo
+ * (ADR-0532). It is an audioamplify and not a volume element: playbin takes an element with
+ * GstStreamVolume in its audio sink as its own volume, so the page's video.volume, 1 at first,
+ * would replace the remote's level. The page's volume is playbin's own, before this sink, and
+ * the two multiply (ADR-0518). */
 #include <gio/gio.h>
+#include <gst/audio/gstaudiosink.h>
 #include <gst/gst.h>
 #include <stdio.h>
 
@@ -20,6 +22,7 @@
 #define DEFAULT_DELAY_MS 100
 #define VOLUME_DIR "/tmp/unos-kiosk"
 #define VOLUME_NAME "volume"
+#define MAX_LEVEL 150
 
 typedef struct {
     GstBin parent;
@@ -80,7 +83,7 @@ read_volume (KioskAudioSink *self)
             level = 100;
         g_free (text);
     }
-    level = CLAMP (level, 0, 100);
+    level = CLAMP (level, 0, MAX_LEVEL);
     v = level / 100.0;
     g_object_set (self->gain, "amplification", muted ? 0.0 : v * v * v, NULL);
     g_printerr ("kioskaudiosink: volume %d%%%s\n", level, muted ? ", muted" : "");
@@ -105,6 +108,20 @@ volume_changed (GFileMonitor *monitor, GFile *file, GFile *other, GFileMonitorEv
         read_volume (self);
 }
 
+/* A pause stops the sound card's stream and drops what it has not played, as alsasink itself does
+ * with a card that cannot pause (ADR-0530). A stream paused in the card does not outlive a suspend
+ * of the host: the kitchen PC's USB card then takes one buffer and plays none of it, the video waits
+ * for its clock, and after the next pause alsasink's thread waits forever for room in that buffer.
+ * WebKit's main thread waits for the thread when it closes the player: Back did nothing. */
+static void
+stop_on_pause (GstElement *alsasink)
+{
+    GstAudioSinkClass *klass = (GstAudioSinkClass *) G_OBJECT_GET_CLASS (alsasink);
+
+    klass->pause = klass->stop;
+    klass->resume = NULL;
+}
+
 static void
 kiosk_audio_sink_init (KioskAudioSink *self)
 {
@@ -123,6 +140,7 @@ kiosk_audio_sink_init (KioskAudioSink *self)
         g_object_unref (dir);
         return;
     }
+    stop_on_pause (sink);
     self->sink = sink;
     self->gain = gain;
     self->delay = ms * GST_MSECOND;

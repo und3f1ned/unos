@@ -21,11 +21,11 @@ This folder is the build context of the four images, flat.
   MPP and PowerVR userspace, which `collect-bianbu.sh` and `pick-deps.sh` copy out of Bianbu.
   `Dockerfile.rk3588` is the BPI-W3's (RK3588): Rockchip MPP, gstreamer-rockchip and libmali,
   each pinned by its commit, and Cog's DRM platform rebuilt with `cog-drm-rk3588.patch`,
-  `cog-drm-buffers.patch` (ADR-0518) and `cog-drm-gles-flips.patch` (ADR-0530).
+  `cog-drm-buffers.patch` (ADR-0518) and `cog-drm-gles-flips.patch` (ADR-0533).
   `Dockerfile.x86` is the PC's (Intel graphics): VA-API on Intel's media driver, no AV1 decoder,
   and Cog's DRM platform rebuilt with `cog-drm-rk3588.patch`, `cog-drm-x86-cursor.patch`,
   `cog-drm-buffers.patch`, `cog-drm-pi-cursor.patch` (the cursor on the display's CRTC) and
-  `cog-drm-gles-flips.patch` (ADR-0513, ADR-0525, ADR-0530); for a GPU before Skylake (Gen6 to Gen8, a Celeron N3160's HD 400), `unos-kiosk.sh` picks
+  `cog-drm-gles-flips.patch` (ADR-0513, ADR-0525, ADR-0533); for a GPU before Skylake (Gen6 to Gen8, a Celeron N3160's HD 400), `unos-kiosk.sh` picks
   VA-API on i965, Cog's GLES renderer in 8-bit colour, the display's mode up to 1080p60 and no
   VP9 decoder, so that YouTube serves H.264 (ADR-0525). `Dockerfile.bcm2711` is the Raspberry Pi 4's (the Pi 400): Debian's packages alone,
   H.264 and HEVC decoded by the Pi's V4L2 decoders, WebKit's DMA-BUF video sink off (it garbles
@@ -34,7 +34,7 @@ This folder is the build context of the four images, flat.
   and Cog's DRM platform rebuilt with
   `cog-drm-rk3588.patch`, `cog-drm-buffers.patch`, `cog-drm-pi-cursor.patch` (the cursor on the
   display's CRTC) and `cog-drm-gles-flips.patch` (a frame that comes during a page flip waits, or the
-  screen goes black for good; ADR-0530) (ADR-0521). The four final stages copy the same kiosk files, and the base images are pinned
+  screen goes black for good; ADR-0533) (ADR-0521). The four final stages copy the same kiosk files, and the base images are pinned
   by tag and digest (ADR-0305). None takes a build argument. A release publishes the images of
   `Dockerfile.x86`, `Dockerfile.rk3588` (with Arm's licence of libmali, which allows it only so) and
   `Dockerfile.bcm2711` on GHCR as `unos-kiosk-<recipe>:<key>`, the key of what of this folder the build
@@ -43,7 +43,7 @@ This folder is the build context of the four images, flat.
 - In the container:
   - `unos-kiosk.sh`, the loop: Cog at the menu, or `kiosk-blank` while the screen is off, with the
     settings of an Intel GPU before Skylake when the host has one (ADR-0525); the data in `/data`, the
-    caches in the tmpfs `/cache` (ADR-0527);
+    caches in the tmpfs `/cache` (ADR-0527), and no film buffered on the disk (ADR-0531);
   - `remote-keys.py`, the remote's keymap (OK to Enter, Back to Esc, the mic to Search);
   - `kiosk-keys.py`, the keys that are not the page's: Home, Back held for 1 s, Power (the host's
     with `UNOS_KIOSK_POWER=host`, the kitchen PC's), the volume, the air mouse's cursor; an rc-core device (an
@@ -55,7 +55,11 @@ This folder is the build context of the four images, flat.
     YouTube's capability queries that let it serve more than 1080p30, and no HDR, ADR-0513);
   - `kioskaudiosink.c`, alsasink with the sound's delay (100 ms, `/data/audio-delay-ms`) and the
     remote's volume, on an element without GstStreamVolume, which playbin would set to the page's
-    volume (ADR-0518);
+    volume (ADR-0518), which goes up to 150 % for a film's quiet 5.1 sound (ADR-0532); a pause stops
+    the card's stream, which would not outlive a suspend (ADR-0530);
+  - `kiosksubs.c`, a GStreamer tracer that `unos-kiosk.sh` loads (`GST_TRACERS`): playbin's
+    `uridecodebin` exposes no subtitle stream of a file, which WebKit would join in a `concat`
+    that holds a film whose first one starts late at 0:00 (ADR-0531);
   - `kiosk-media.py` and `www/`, the menu, the video list and the player, on 127.0.0.1:8090: it
     serves only the videos it lists, nothing hidden and nothing a link leads out of the pools,
     and answers only its own Host (ADR-0511). Under its network entry it lists the hosts of the LAN
@@ -120,7 +124,7 @@ This folder is the build context of the four images, flat.
   `Dockerfile.shot-x86` builds `unos-kiosk-shot` from `drm-shot-egl.c`, which saves an i915 display's
   plane, read through the GPU; `make-edid.py` writes an EDID of an HDMI sink with stereo sound,
   for a display that gives none (ADR-0521); `early-frame.c`, preloaded into Cog, asks for frames out
-  of turn and refuses page flips, the check of `cog-drm-gles-flips.patch` on a host (ADR-0530).
+  of turn and refuses page flips, the check of `cog-drm-gles-flips.patch` on a host (ADR-0533).
 
 ## On the hosts
 

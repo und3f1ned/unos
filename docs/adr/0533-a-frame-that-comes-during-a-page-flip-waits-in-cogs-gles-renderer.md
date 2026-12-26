@@ -5,7 +5,7 @@ area: device
 decided-by: agent
 ---
 
-# ADR-0530: A frame that comes during a page flip waits in Cog's GLES renderer
+# ADR-0533: A frame that comes during a page flip waits in Cog's GLES renderer
 
 ## Context
 

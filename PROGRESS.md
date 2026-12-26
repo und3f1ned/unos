@@ -7,8 +7,15 @@ significant step. Features and their state live in `feature-list.json`, decision
 ## Now
 
 - On 2026-12-26 (Log): YouTube on the Raspberry Pi 400 no longer goes black for good in the middle of a video,
-  `device.kiosk-pi400-black` with ADR-0530: a frame that comes during a page flip waits in Cog's GLES renderer.
+  `device.kiosk-pi400-black` with ADR-0533: a frame that comes during a page flip waits in Cog's GLES renderer.
   The Pi runs it as a layer on its `k1/cog` image; the W3 and the N3160 get it with their next image.
+- On 2026-12-26 (Log): films with many tracks play in the kiosk and are not buffered on the disk,
+  `device.kiosk-mkv-subtitles` with ADR-0531, and the remote's volume goes up to 150 %, `device.kiosk-louder`
+  with ADR-0532. The kitchen PC has both since 2026-12-16 in an image built by hand, so it must not take a
+  release without them: its films would stop again.
+- On 2026-12-26 (Log): a YouTube video left on pause plays and closes after the kitchen PC slept,
+  `device.kiosk-sleep-hang` with ADR-0530: a pause stops the sound card's stream. The PC runs it in an image
+  built by hand from the kiosk's files before ADR-0526; the boards get it with their next kiosk image.
 - On 2026-12-20 (Log): the temperature API lists no ACPI zone that its firmware leaves at 0 °C and no
   threshold above 200 °C, `system.temperature-stub-values` with ADR-0529, found by the thermal test of the
   owner's Qotom Q20321G9 (Atom C3558R). The web UI's list of every sensor is open: `system.temperatures-page`.
@@ -912,7 +919,9 @@ Open owner actions:
     GB on the eMMC).
 22. The kiosk from `tv/` on each host, then the steps of its entries on the display and a reboot
     check (ADR-0018): on the BPI-F3 and the BPI-W3 the host script and the image
-    (`device.hdmi-kiosk`, `device.kiosk-shares`, `device.kiosk-youtube-faults`). Done on the
+    (`device.hdmi-kiosk`, `device.kiosk-shares`, `device.kiosk-youtube-faults`,
+    `device.kiosk-sleep-hang`, the Raspberry Pi too: sound after a pause; `device.kiosk-mkv-subtitles`: a film
+    of the pools, one with an `.srt`; `device.kiosk-louder`: the volume by ear). Done on the
     kitchen PC on 2026-12-13 (Log), but for the checks its entries name as missing. For step 1
     of `device.kiosk-shares`, a UNOS board with a guest share, if the owner wants one listed:
     the BPI-F3 serves none and refuses the guest (ADR-0339).
@@ -928,7 +937,7 @@ Open owner actions:
 
 ## Log
 
-### 2026-12-26: YouTube on the Raspberry Pi goes black with the sound going on (device.kiosk-pi400-black, ADR-0530)
+### 2026-12-26: YouTube on the Raspberry Pi goes black with the sound going on (device.kiosk-pi400-black, ADR-0533)
 
 - The owner: when YouTube plays, the screen goes black after some time and does not come back, the sound going
   on; the screen must never go off while a video plays. The Pi was healthy (34.5 °C, no throttling, no kernel
@@ -936,7 +945,7 @@ Open owner actions:
 - The kiosk's log had Cog's "Cannot schedule page flip (Device or resource busy)" exactly 30:00 minutes after
   YouTube was opened, in both sessions of the night before: 20:25:25 and 20:55:25, 22:27:19 and 22:57:19 UTC. It is
   the life of a page in WebKit's page cache, the menu's here. When it ends, WPEBackend-fdo sends the frame
-  callbacks of the page that is left, and Cog's GLES renderer gets a frame during a page flip (ADR-0530).
+  callbacks of the page that is left, and Cog's GLES renderer gets a frame during a page flip (ADR-0533).
 - First suspected and ruled out: the air mouse's cursor, whose plane changes on the same display (1158 moves
   during a page of 60 frames a second, no failed flip).
 - With an extra frame callback every 500 ms (`tv/test-tools/early-frame.c`), the old module lost the picture
@@ -953,6 +962,57 @@ Open owner actions:
 - Not checked: the W3's and the N3160's images, which take the same patch.
 - The Pi still runs the kiosk under its old name (`k1-tv`), so the new module went into its image as one layer
   (`k1/cog:latest`; the image before is `k1/cog:previous`), and not with `deploy/kiosk.sh`.
+
+### 2026-12-26: Films stuck at 0:00 in the kiosk, and its volume up to 150 % (device.kiosk-mkv-subtitles, device.kiosk-louder, ADR-0531, ADR-0532)
+
+- On 2026-12-16 the owner reported that a film of a network share did not play on the kitchen PC: Only Lovers
+  Left Alive, 18.6 GB, one H.264 video, four audio and four subtitle tracks. ADR-0531 has the two causes, both
+  WebKit's: the `concat` of a file's subtitle streams, and the buffer on the disk.
+- The first fix, the tracer alone, played five films in a headless Cog but not the owner's on the TV: the headless
+  run did not meet the second fault. With `WPE_SHELL_DISABLE_MEDIA_DISK_CACHE=1` too, the film played on the TV
+  for more than 6 minutes, without a wait and with no temporary file of WebKit's open.
+- The owner then asked for more loudness: the remote goes up to 150 % (ADR-0532).
+- The PC has run both since that day in an image built by hand from the kiosk's files of then. This change
+  brings them to the names of ADR-0526 and to the Raspberry Pi's recipe.
+- Two features in one branch, against ADR-0203, at the owner's word: both are the fix of one evening's film.
+- Tests first: those of the loop, the tracer's name and the highest level failed on the code without them.
+- Reviews in a fresh context: two, of the tracer on 2026-12-16 and of the rest. Fixed after them: the ADR no longer says
+  that a file's own subtitles were never shown, that no subtitle stream at all reaches WebKit or that the permanent
+  pause is gone for good; a ledger step that could not fail; the seeks and the read-ahead named; tests of
+  the plugin's name, the recipes' COPY and the volume's bar.
+- Checked on the kitchen PC's TV on 2026-12-26 with the image of `Dockerfile.x86` built from commit 6ba9b7df, run by
+  this branch's host script from a temporary unit without the sleep timer:
+  - The tracer loads under its new name: `uridecodebin`'s caps are pictures and sound, `decodebin`'s unchanged.
+  - The film starts within a second, plays, jumps forward and back, and goes on where it was left. No WebKit-Media
+    file is open. ADR-0531 has the figures of the jumps (0.7 to 5 s until the film is steady) and of the memory
+    (444 MB at the most); the ADR's first text had the read-ahead wrong, 2 MB for up to 2 % of the film.
+  - A clip made for it, with one embedded subtitle track that starts late and one early and an `.srt`, plays; the
+    menu key turns the `.srt` on, then off, and offers no embedded one. The `.srt` did not come on by itself, though
+    its `<track>` is `default`; whether it did before was not looked at.
+  - VOL+ goes to 150 %, where the bar is full, and VOL- back; with the film paused, so not by ear.
+  - YouTube plays, pauses and is left with Back.
+- The PC has its own image again, and the test's images, files and units are gone. Open: the boards, the Raspberry Pi
+  and the loudness by ear.
+
+### 2026-12-26: The kiosk leaves a YouTube video after the PC slept (device.kiosk-sleep-hang, ADR-0530)
+
+- The owner reported that the kitchen PC's kiosk now and then could not leave a YouTube video. The kiosk's log of
+  those times was gone: the container is made anew, with its log, when the TV's HDMI goes and comes.
+- Ruled out on the PC: about 40 openings and closings of videos at every stage, a video whose network goes, a
+  suspend while the video plays, and a suspend on pause with Back right after the wake. Each left the video.
+- Reproduced in 2 of 2 runs with the image before: a video on pause, a suspend, a wake and OK, then Back twice. The
+  sound card ran and played 0 frames in 3 s, and the page's main thread hung. The stacks (gdb) and GStreamer's
+  source gave the cause that ADR-0530 describes.
+- Cog's "Segmentation fault" at Home is no part of it: it came at each of 3 counted presses, as Cog ends.
+- `tv/kioskaudiosink.c`: a pause is alsasink's stop. The two new tests failed on the code before.
+- On the PC, with the change in an image built by hand: after a suspend on pause the card played
+  48 kHz and Back closed the video, 2 of 2 runs; after ten quick pauses and plays without a suspend it went on
+  playing, and Back closed it.
+- `tv/Dockerfile.x86`'s build stage compiled this branch's files on the PC. The other three recipes and the boards'
+  sound are not checked.
+- Review in a fresh context: the code held. Fixed: the ADR names its tests, the ADR of the ten idle minutes and
+  the picture's skip at a pause, the pause test sees a call commented out or placed before the early return, and
+  the ledger has a step for the boards and the Raspberry Pi, open, so `passes` stays false.
 
 ### 2026-12-20: The Qotom Q20321G9 (Atom C3558R): UNOS, its sensors and the temperature API (system.temperature-stub-values, ADR-0529)
 

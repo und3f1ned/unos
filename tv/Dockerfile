@@ -22,25 +22,28 @@ RUN sh /usr/local/bin/collect-bianbu.sh /out
 # process extension that runs unos-kiosk's scripts in the pages (kioskext.c: kiosk-page.js; in YouTube
 # yt-noads.js, no ads and SponsorBlock, yt-keys.js, the remote's keys, and on a Raspberry Pi
 # yt-seek.js, a seek to a keyframe), the audio sink that
-# delays the sound to match the pictures and has the remote's volume (kioskaudiosink.c), and
-# kiosk-blank, the display off while the screen is off (the remote's Power).
+# delays the sound to match the pictures and has the remote's volume (kioskaudiosink.c), the
+# tracer that keeps a file's own subtitle streams from WebKit (kiosksubs.c), and kiosk-blank, the
+# display off while the screen is off (the remote's Power).
 FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS native
 ARG DEBIAN_FRONTEND=noninteractive
 RUN apt-get update \
  && apt-get install -y --no-install-recommends gcc libc6-dev pkgconf libwpewebkit-2.0-dev \
  && rm -rf /var/lib/apt/lists/*
 RUN apt-get update \
- && apt-get install -y --no-install-recommends libgstreamer1.0-dev \
+ && apt-get install -y --no-install-recommends libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev \
  && rm -rf /var/lib/apt/lists/*
 RUN apt-get update \
  && apt-get install -y --no-install-recommends libdrm-dev \
  && rm -rf /var/lib/apt/lists/*
-COPY kioskext.c kioskaudiosink.c kiosk-blank.c /src/
+COPY kioskext.c kioskaudiosink.c kiosksubs.c kiosk-blank.c /src/
 RUN pc=$(pkg-config --list-all | awk '/^wpe-web-process-extension-2/ {print $1; exit}') \
  && test -n "$pc" \
  && gcc -shared -fPIC -O2 -Wall -Werror -o /src/libkioskext.so /src/kioskext.c $(pkg-config --cflags --libs "$pc") \
  && gcc -shared -fPIC -O2 -Wall -Werror -o /src/libgstkioskaudiosink.so /src/kioskaudiosink.c \
       $(pkg-config --cflags --libs gstreamer-1.0 gio-2.0) \
+ && gcc -shared -fPIC -O2 -Wall -Werror -o /src/libgstkiosksubs.so /src/kiosksubs.c \
+      $(pkg-config --cflags --libs gstreamer-1.0) \
  && gcc -O2 -Wall -Werror -o /src/kiosk-blank /src/kiosk-blank.c $(pkg-config --cflags --libs libdrm)
 
 FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
@@ -82,5 +85,6 @@ COPY www /usr/local/share/unos-kiosk/www
 COPY kiosk-page.js yt-noads.js yt-keys.js yt-seek.js /usr/local/share/unos-kiosk/
 COPY --from=native /src/libkioskext.so /usr/local/lib/unos-kiosk/ext/
 COPY --from=native /src/libgstkioskaudiosink.so /usr/local/lib/unos-kiosk/gst/
+COPY --from=native /src/libgstkiosksubs.so /usr/local/lib/unos-kiosk/gst/
 COPY --from=native /src/kiosk-blank /usr/local/bin/
 CMD ["sh", "/usr/local/bin/unos-kiosk.sh"]

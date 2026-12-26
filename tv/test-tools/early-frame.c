@@ -1,5 +1,5 @@
 /* Test only, never deployed: asks Cog's GLES renderer for frames out of turn, as WPEBackend-fdo does when the
- * surface of another page goes, and refuses page flips (cog-drm-gles-flips.patch, ADR-0530).
+ * surface of another page goes, and refuses page flips (cog-drm-gles-flips.patch, ADR-0533).
  *   gcc -shared -fPIC -O2 -o early-frame.so early-frame.c -ldl
  *   LD_PRELOAD=early-frame.so EARLY_MS=500 cog --platform=drm ...   an extra frame every 500 ms
  *   LD_PRELOAD=early-frame.so FLIP_FAIL=300 cog --platform=drm ...  every 300th page flip refused, as busy

@@ -306,6 +306,8 @@ manager, encrypted backup uploads, health checks, CI checks).
   but a GitHub-hosted runner, and the check one with pools.
 
 ### Changed
+- **The kiosk's volume goes up to 150 %** (ADR-0532), for films whose 5.1 sound is quiet once mixed down
+  to stereo. 100 % is as loud as before; the bar on the screen is full at 150 %.
 - **The HDMI kiosk is named `unos-kiosk`** (ADR-0526): its container and service
   `unos-kiosk`, its image `unos-kiosk`, its settings `UNOS_KIOSK_*`, its data
   `/mnt/pools/data/apps/unos-kiosk/data` on a board and `/srv/unos-kiosk` on a PC or a
@@ -651,11 +653,20 @@ manager, encrypted backup uploads, health checks, CI checks).
   a balance or a disk's removal that runs shows a pulsing dot in place of a spinner.
 
 ### Fixed
+- **A YouTube video left on pause plays and closes after the kiosk's PC slept** (ADR-0530). After the
+  wake the video stood with "Loading..." and Back did nothing until Home: the USB sound card does not
+  keep a paused stream through a suspend, and the page then waited for it forever. A pause now stops the
+  card's stream instead of pausing it in the card.
+- **Films stuck at 0:00 in the kiosk play** (ADR-0531): WebKit held a video file whose first subtitle
+  track starts late, mostly Matroska films with four or more audio and subtitle tracks, and could leave
+  a film paused for good while it buffered the whole of it on the disk. The kiosk no longer gives
+  WebKit a file's own subtitle tracks, which the menu key could turn on, and streams the film from
+  memory; the menu key still turns on the `.srt` beside a video.
 - **The temperature API lists no stand-in readings and no unset thresholds** (ADR-0529).
   `GET /api/v1/system/temperatures` no longer lists an ACPI thermal zone that its firmware leaves at
   0 °C, and the dashboard does not fall back to one. A threshold above 200 °C is now null, such as
   the 65261.85 °C (FFFFh kelvin) of an NVMe drive's threshold that nobody set.
-- **The kiosk's screen no longer goes black in the middle of a video** (ADR-0530). Thirty minutes after
+- **The kiosk's screen no longer goes black in the middle of a video** (ADR-0533). Thirty minutes after
   YouTube was opened on the Raspberry Pi, a frame that WebKit drew out of turn could make Cog take the
   picture off the screen for good, while the sound went on. Such a frame now waits for its turn, and
   after a frame that the display refuses the picture goes on with the next one. The fix is in the

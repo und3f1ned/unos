@@ -12,18 +12,21 @@
 #    pipe C, and the first cursor plane is pipe A's (ADR-0525).
 # The base images are pinned by tag and digest (ADR-0305).
 
-# The same as Dockerfile's: unos-kiosk's web process extension, audio sink and kiosk-blank.
+# The same as Dockerfile's: unos-kiosk's web process extension, audio sink, subtitle tracer and kiosk-blank.
 FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS native
 ARG DEBIAN_FRONTEND=noninteractive
 RUN apt-get update \
- && apt-get install -y --no-install-recommends gcc libc6-dev pkgconf libwpewebkit-2.0-dev libgstreamer1.0-dev libdrm-dev \
+ && apt-get install -y --no-install-recommends gcc libc6-dev pkgconf libwpewebkit-2.0-dev libgstreamer1.0-dev \
+      libgstreamer-plugins-base1.0-dev libdrm-dev \
  && rm -rf /var/lib/apt/lists/*
-COPY kioskext.c kioskaudiosink.c kiosk-blank.c /src/
+COPY kioskext.c kioskaudiosink.c kiosksubs.c kiosk-blank.c /src/
 RUN pc=$(pkg-config --list-all | awk '/^wpe-web-process-extension-2/ {print $1; exit}') \
  && test -n "$pc" \
  && gcc -shared -fPIC -O2 -Wall -Werror -o /src/libkioskext.so /src/kioskext.c $(pkg-config --cflags --libs "$pc") \
  && gcc -shared -fPIC -O2 -Wall -Werror -o /src/libgstkioskaudiosink.so /src/kioskaudiosink.c \
       $(pkg-config --cflags --libs gstreamer-1.0 gio-2.0) \
+ && gcc -shared -fPIC -O2 -Wall -Werror -o /src/libgstkiosksubs.so /src/kiosksubs.c \
+      $(pkg-config --cflags --libs gstreamer-1.0) \
  && gcc -O2 -Wall -Werror -o /src/kiosk-blank /src/kiosk-blank.c $(pkg-config --cflags --libs libdrm)
 
 # Cog's DRM platform rebuilt with cog-drm-rk3588.patch, as Dockerfile.rk3588's: the PC's DP and
@@ -33,7 +36,7 @@ RUN pc=$(pkg-config --list-all | awk '/^wpe-web-process-extension-2/ {print $1; 
 # cursor"); and with cog-drm-buffers.patch: Cog no longer crashes when the GPU driver drops a spare
 # frame buffer, some minutes into a video, and WebKit's processes no longer hold the display
 # (ADR-0518); and with cog-drm-gles-flips.patch, for the GPUs drawn with the GLES renderer (ADR-0525):
-# a frame that comes during a page flip no longer loses the picture for good (ADR-0530).
+# a frame that comes during a page flip no longer loses the picture for good (ADR-0533).
 FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS cog
 ARG DEBIAN_FRONTEND=noninteractive
 ARG COG_COMMIT=c4625676a21308e7c82175f1ce9a6c8849f22800
@@ -78,5 +81,6 @@ COPY www /usr/local/share/unos-kiosk/www
 COPY kiosk-page.js yt-noads.js yt-keys.js yt-seek.js /usr/local/share/unos-kiosk/
 COPY --from=native /src/libkioskext.so /usr/local/lib/unos-kiosk/ext/
 COPY --from=native /src/libgstkioskaudiosink.so /usr/local/lib/unos-kiosk/gst/
+COPY --from=native /src/libgstkiosksubs.so /usr/local/lib/unos-kiosk/gst/
 COPY --from=native /src/kiosk-blank /usr/local/bin/
 CMD ["sh", "/usr/local/bin/unos-kiosk.sh"]

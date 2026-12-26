@@ -27,7 +27,12 @@
   /proc/bus/input/devices, and its settings of an Intel GPU before Skylake against a fake
   /sys/class/drm (ADR-0525); kiosk-keys.py's is_rc runs against a fake sysfs.
 - kioskaudiosink.c is read as text: the remote's level is on an element that playbin does not take
-  for the page's volume.
+  for the page's volume, and a pause stops the sound card's stream (ADR-0530), with the headers for
+  it in every image's build.
+- kiosksubs.c is read as text: its tracer narrows the caps of uridecodebin alone to pictures and
+  sound; unos-kiosk.sh loads it by the name it registers and turns WebKit's disk buffer of a film off,
+  and every recipe builds the tracer into GST_PLUGIN_PATH (ADR-0531).
+- The remote's highest level is the same in kiosk-keys.py and kioskaudiosink.c (ADR-0532).
 - yt-keys.js's answers to YouTube's capability queries, HDR's refused, run with node, in a stand-in
   of the page's window: without node the tests skip. So does yt-seek.js, the Raspberry Pi's seek
   of YouTube to a keyframe (ADR-0522), in a stand-in of a media element and its MediaSource, fed
@@ -1820,7 +1825,7 @@ COG = ("https://github.com/Igalia/cog", "COG_COMMIT")
      ["cog-drm-rk3588.patch", "cog-drm-buffers.patch", "cog-drm-gles-flips.patch"]),
     # the PC's Cog: the RK3588's patch for connectors without modes, i915's cursor size, the
     # frames' buffers, its cursor on the display's CRTC (a Braswell's HDMI is on pipe C), and the GLES
-    # renderer's page flips, for the GPUs drawn with it (ADR-0525, ADR-0530)
+    # renderer's page flips, for the GPUs drawn with it (ADR-0525, ADR-0533)
     ("Dockerfile.x86", {"COG_COMMIT"}, [COG],
      ["cog-drm-rk3588.patch", "cog-drm-x86-cursor.patch", "cog-drm-buffers.patch", "cog-drm-pi-cursor.patch",
       "cog-drm-gles-flips.patch"]),
@@ -1962,6 +1967,52 @@ def test_the_loop_ends_a_page_process_that_outlived_cog_before_it_starts_the_nex
     assert "--webprocess-failure=exit" in did[0].split() and did[0].endswith(" http://127.0.0.1:8090/")
 
 
+def test_cog_runs_with_the_subtitle_tracer_and_without_webkits_disk_buffer(tmp_path):
+    # WebKit joins a file's subtitle streams in a concat element, and a Matroska film whose first
+    # subtitle stream starts late never starts: GStreamer loads kiosksubs.c's tracer by its name in
+    # GST_TRACERS. And WebKit, buffering a film on the disk, can leave it paused for good (ADR-0531).
+    bin_, seen = tmp_path / "bin", tmp_path / "seen"
+    bin_.mkdir()
+    for name, body in {"cog": f'echo "$GST_TRACERS" "$WPE_SHELL_DISABLE_MEDIA_DISK_CACHE" >> "{seen}"; kill -TERM $PPID',
+                       "pkill": "exit 1", "python3": "exit 0", "sleep": "exit 0"}.items():
+        (bin_ / name).write_text(f"#!/bin/sh\n{body}\n")
+        (bin_ / name).chmod(0o755)
+    loop = (TV / "unos-kiosk.sh").read_text().replace("/tmp/unos-kiosk", str(tmp_path / "run")) \
+        .replace("=/data/", f"={tmp_path}/data/").replace("=/cache", f"={tmp_path}/cache")
+
+    subprocess.run(["sh", "-c", loop], env={"PATH": f"{bin_}:{os.environ['PATH']}"}, capture_output=True,
+                   timeout=60, start_new_session=True)
+
+    source = (TV / "kiosksubs.c").read_text()
+    registered = re.findall(r'gst_tracer_register \(plugin, "([^"]+)"', source)
+    assert registered == ["kiosksubs"] and seen.read_text().split() == [*registered, "1"]
+    # GStreamer takes the plugin of libgst<name>.so only under that name.
+    assert re.findall(r"GST_PLUGIN_DEFINE \(GST_VERSION_MAJOR, GST_VERSION_MINOR, (\w+),", source) == registered
+
+
+def test_every_image_installs_the_subtitle_tracer_where_gstreamer_looks_for_plugins():
+    for name in RECIPES:
+        stages = _stages(name)
+        native = next(stage for stage in stages if stage[0].endswith(" AS native"))
+        assert any(step.startswith("COPY ") and "kiosksubs.c" in step.split() for step in native), name
+        built = [step for step in native if "-o /src/libgstkiosksubs.so /src/kiosksubs.c" in step]
+        assert len(built) == 1 and "$(pkg-config --cflags --libs gstreamer-1.0)" in built[0], name
+        paths = re.search(r"\bGST_PLUGIN_PATH=(\S+)", " ".join(step for step in stages[-1] if step.startswith("ENV ")))
+        assert paths, name
+        copied = [step.split()[-1] for step in stages[-1] if step.startswith("COPY --from=native /src/libgstkiosksubs.so ")]
+        assert len(copied) == 1 and copied[0].rstrip("/") in paths.group(1).split(":"), name
+
+
+def test_the_tracer_hides_the_subtitle_streams_of_uridecodebin_alone():
+    # playbin's uridecodebin, for a file: decodebin exposes the streams whose caps are uridecodebin's
+    # caps, by default text and subpictures too. uridecodebin3 (playbin3, YouTube's MSE) is left as it is.
+    source = re.sub(r"/\*.*?\*/", "", (TV / "kiosksubs.c").read_text(), flags=re.DOTALL)
+    assert re.findall(r'gst_tracing_register_hook \([^,]+, "([^"]+)"', source) == ["element-new"]
+    assert re.findall(r'g_strcmp0 \(GST_OBJECT_NAME \(factory\), "([^"]+)"\)', source) == ["uridecodebin"]
+    assert re.findall(r'gst_caps_from_string \("([^"]+)"\)', source) == ["video/x-raw(ANY); audio/x-raw(ANY)"]
+    assert re.findall(r'g_object_set \(element, "([^"]+)"', source) == ["caps"]
+
+
 # kioskaudiosink.c, the audio sink of WebKit's player
 
 def test_the_pages_volume_leaves_the_remotes_level_alone():
@@ -1972,6 +2023,58 @@ def test_the_pages_volume_leaves_the_remotes_level_alone():
     made = re.findall(r'gst_element_factory_make(?:_full)?\s*\(\s*([^,)]+)', source)
     assert sorted(made) == ['"alsasink"', '"audioamplify"']
     assert re.search(r'g_object_set \(self->gain, "amplification", muted \? 0\.0 : v \* v \* v, NULL\);', source)
+
+
+def test_the_remote_turns_the_sound_up_past_its_own_level_as_far_as_the_sink_follows():
+    # A film's 5.1 sound, mixed down to stereo, is quieter than a stereo one: above 100 the remote
+    # amplifies. kiosk-keys.py and kioskaudiosink.c cut the level at the same top (ADR-0532).
+    sink = re.sub(r"/\*.*?\*/", "", (TV / "kioskaudiosink.c").read_text(), flags=re.DOTALL)
+    keys = (TV / "kiosk-keys.py").read_text()
+    top = re.findall(r"^#define MAX_LEVEL (\d+)$", sink, flags=re.MULTILINE)
+    assert top == re.findall(r"^MAX_LEVEL = (\d+)$", keys, flags=re.MULTILINE) == ["150"]
+    assert re.findall(r"CLAMP \(level, 0, (\w+)\)", sink) == ["MAX_LEVEL"]
+    assert re.findall(r"min\((\w+), ", keys) == ["MAX_LEVEL", "MAX_LEVEL"]
+
+
+def test_the_volume_stops_at_its_top_where_the_bar_on_the_screen_is_full():
+    # kiosk-keys.py's Keys.volume, with what it writes kept here (its fcntl and devices are the board's).
+    tree = ast.parse((TV / "kiosk-keys.py").read_text())
+    keys = next(node for node in tree.body if isinstance(node, ast.ClassDef) and node.name == "Keys")
+    volume = next(node for node in keys.body if isinstance(node, ast.FunctionDef) and node.name == "volume")
+    shown: list[dict] = []
+    scope: dict = {"KEY_MUTE": 113, "KEY_VOLUMEUP": 115, "STEP": 5, "MAX_LEVEL": 150, "RUN": "/run", "json": json,
+                   "write_atomic": lambda path, text: shown.append(json.loads(text))}
+    exec(compile(ast.Module(body=[volume], type_ignores=[]), "kiosk-keys.py", "exec"), scope)
+    me = types.SimpleNamespace(level=140, muted=False, save_volume=lambda: None)
+
+    for code in (115, 115, 115, 113, 114):  # up to the top and once more, mute, down
+        scope["volume"](me, code)
+
+    assert [msg["bar"] for msg in shown] == [96, 100, 100, 0, 96]
+    assert (me.level, me.muted) == (145, False)
+
+
+def test_a_pause_stops_the_sound_cards_stream():
+    # A stream paused in the card does not outlive a suspend: the video never went on, and the page
+    # hung when its player closed (ADR-0530). alsasink pauses in the card where the card can.
+    source = re.sub(r"/\*.*?\*/|//[^\n]*", "", (TV / "kioskaudiosink.c").read_text(), flags=re.DOTALL)
+    stop_on_pause = re.search(r"^stop_on_pause \(GstElement \*alsasink\)\n\{(.*?)^\}", source, re.DOTALL | re.MULTILINE)
+    assert stop_on_pause, "no stop_on_pause"
+    assert "klass->pause = klass->stop;" in stop_on_pause[1]
+    assert "klass->resume = NULL;" in stop_on_pause[1]
+    init = re.search(r"^kiosk_audio_sink_init \(KioskAudioSink \*self\)\n\{(.*?)^\}", source, re.DOTALL | re.MULTILINE)
+    # After the early return for a missing element, so that it runs for the alsasink in use.
+    assert init and "stop_on_pause (sink);" in init[1].rpartition("return;")[2]
+
+
+def test_every_image_builds_the_sound_element_with_the_headers_it_includes():
+    # <gst/audio/gstaudiosink.h> is in libgstreamer-plugins-base1.0-dev, which WebKit's own
+    # development package does not bring.
+    assert "#include <gst/audio/gstaudiosink.h>" in (TV / "kioskaudiosink.c").read_text()
+    for name in RECIPES:
+        stage = next(stage for stage in _stages(name) if stage[0].endswith(" AS native"))
+        installs = " ".join(step for step in stage if "apt-get install" in step)
+        assert "libgstreamer-plugins-base1.0-dev" in installs.split(), name
 
 
 # yt-keys.js, with node
