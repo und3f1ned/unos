@@ -1,11 +1,11 @@
 # Runtime dependencies of the supervisor (Python 3.11). Test tooling lives in
 # requirements-dev.txt. Pin exact versions; check with pip-audit when bumping.
 # Not 0.168.0: the lifespan's shutdown hung in 1 of 10 runs of tests/test_lifespan.py (ADR-0528).
-fastapi==0.165.1
-starlette==1.10.0
-uvicorn[standard]==0.56.0
+fastapi==0.168.3
+starlette==1.11.1
+uvicorn[standard]==0.58.0
 websockets==17.4
-python-multipart==0.0.34
+python-multipart==0.0.37
 pydantic==2.14.4
 pydantic-settings==2.16.4
 PyJWT==2.15.1
@@ -21,7 +21,7 @@ requests==2.34.2
 # the TestClient transport.
 httpx==0.29.0
 psutil==7.2.2
-croniter==7.0.0
+croniter==8.0.0
 pyotp==2.12.5
 nut2==2.1.1
 slowapi==0.1.10
