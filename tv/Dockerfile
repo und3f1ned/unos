@@ -70,6 +70,9 @@ RUN sed -i 's|video/x-vp9|video/x-vq9|g' /opt/bianbu/gst/libgstspacemitcodec.so 
 # python3-smbc: kiosk-media.py's SMB client of the LAN's shares (ADR-0512)
 RUN apt-get update && apt-get install -y --no-install-recommends python3 python3-smbc \
  && rm -rf /var/lib/apt/lists/*
+# unos-kiosk.sh starts Cog with this feature of WebKit, and Cog exits at once with one that WebKit does not
+# know: the build fails then, not the screen (ADR-0536).
+RUN cog --features=help | grep -q MediaUserGestureInheritsFromDocument
 
 # Bianbu's EGL, GBM, GLES dispatch and DRI driver first; spacemitdec at the top rank; no AV1 or
 # VP9 decoder (above); the software H.264 and H.265 decoders below the hardware one.

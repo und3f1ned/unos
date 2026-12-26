@@ -6,6 +6,10 @@ significant step. Features and their state live in `feature-list.json`, decision
 
 ## Now
 
+- On 2026-12-26 (Log): a YouTube video in the kiosk starts by itself on a slow network too,
+  `device.kiosk-youtube-late-start` with ADR-0536: about half of its starts on the kitchen PC had no sound for up to a
+  minute. The rest of that wait is the network's: a new TCP connection took 2 to 5.5 s there. The PC gets it with
+  its next `kiosk.sh apply` from main, the boards and the Raspberry Pi with their next kiosk image.
 - On 2026-12-26 (Log): a film in the kiosk outlives a network share that stops answering, `device.kiosk-share-gap` with
   ADR-0535: it waits for up to 5 minutes and goes on where it stood. Checked on the kitchen PC's TV; the PC
   keeps it with `kiosk.sh apply` from main once it is merged, the boards and the Raspberry Pi get it with their next
@@ -13,8 +17,6 @@ significant step. Features and their state live in `feature-list.json`, decision
 - On 2026-12-26 (Log): a film in the kiosk goes on by itself, and at once, after a jump, `device.kiosk-jump-hang` with
   ADR-0534. The kitchen PC gets it with `sudo /srv/unos-kiosk/unos/deploy/kiosk.sh apply` from main,
   the boards and the Raspberry Pi with their next kiosk image.
-  Open: on the kitchen PC about half of the starts of a YouTube video had no sound for up to a minute, before
-  this change too; the cause is not known.
 - On 2026-12-26 (Log): the kitchen PC runs the kiosk of main 9845edcd under the names of ADR-0526, with a reboot
   check.
 - On 2026-12-26 (Log): YouTube on the Raspberry Pi 400 no longer goes black for good in the middle of a video,
@@ -947,6 +949,30 @@ Open owner actions:
     and a reboot check. On the PC tty63 is in front after its reboot; that its keyboard is off was not tried.
 
 ## Log
+
+### 2026-12-26: Why a YouTube video on the kitchen PC starts without sound (device.kiosk-youtube-late-start, ADR-0536)
+
+- Two causes, traced in the page on the kitchen PC with the image of main 9845edcd; the first six starts had sound after 6 to
+  16 s, and one had none in 50 s.
+- The network, not fixed here: every new TCP connection to YouTube, Google and GitHub took 2 to 5.5 s at 18:20, and 11 to
+  12 s or more at 18:57, from the PC and from a second computer of the LAN alike; Cloudflare opened in 0.02 to 0.1 s
+  meanwhile. After the connection the answers are quick. YouTube opens several before a video plays. The router and
+  what it sends the traffic through are the owner's to look at.
+- WebKit, fixed: when YouTube began to load the video more than 5 s after OK, WebKit's autoplay policy paused it as soon as
+  its sound track was there, and it stood ready until the next key. The page called `load()` after 0.1 to 4.4 s in the
+  starts that played, and after 6.3, 6.7 and 7.7 s in three that stood paused.
+- Proven with OK handed to the page 7 s late, in turn without Cog's feature and with it: without it WebKit paused 4 starts
+  of 4; with it none of 4, of which 2 had sound after 11 and 15 s, and in 2 YouTube's own answer took 23 s and more, so
+  that they had not begun within the 45 s of the check.
+- Checked there on an image built from this branch: OK 7 s late, 4 starts of 4 had sound, after 13 to 20 s; two plain starts
+  after 14 and 15 s; pause and play by OK, 3 times of 3; no sound on YouTube's home page in 160 s, 40 of them after Back
+  from a video. The PC then got its own image back.
+- The review in a fresh context found no fault in the change. Its points are in: an image's build fails if WebKit no longer
+  knows the feature, Cog's `--media-playback-requires-user-gesture=false`, which did nothing, is gone, and the ADR
+  names what else a key now allows.
+- Not checked: the boards and the Raspberry Pi.
+- Not a fault of the kiosk, though it looked like one: in the first tries of this check Back held did not lead to the menu,
+  because the check ran Cog under another process name, by which `kiosk-keys.py` ends it.
 
 ### 2026-12-26: A film outlives a share that stops answering (device.kiosk-share-gap, ADR-0535)
 

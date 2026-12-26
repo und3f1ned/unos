@@ -671,6 +671,10 @@ manager, encrypted backup uploads, health checks, CI checks).
   started. The film now waits for up to 5 minutes and goes on from where it stood, and the screen
   says that the share does not answer. After that the player says so and keeps the film's place:
   OK opens the film again there.
+- **A YouTube video in the kiosk starts by itself on a slow network** (ADR-0536): when YouTube needed more
+  than 5 s after OK to begin loading it, the video stood paused and silent, ready to play, until another
+  key was pressed, because WebKit lets a video start with sound only soon after a key. Any earlier key in
+  the page now counts.
 - **The temperature API lists no stand-in readings and no unset thresholds** (ADR-0529).
   `GET /api/v1/system/temperatures` no longer lists an ACPI thermal zone that its firmware leaves at
   0 °C, and the dashboard does not fall back to one. A threshold above 200 °C is now null, such as

@@ -578,6 +578,7 @@ and this index, and `make check-fast` runs it.
 | [0533](0533-a-frame-that-comes-during-a-page-flip-waits-in-cogs-gles-renderer.md) | A frame that comes during a page flip waits in Cog's GLES renderer | accepted | 2026-12-26 |
 | [0534](0534-after-a-jump-webkit-hears-of-a-films-buffer-only-once-it-has-been-full.md) | After a jump WebKit hears of a film's buffer only once it has been full | accepted | 2026-12-26 |
 | [0535](0535-a-film-waits-for-a-share-that-stops-answering-and-the-page-asks-why-a-film-ended.md) | A film waits for a share that stops answering, and the page asks why a film ended | accepted | 2026-12-26 |
+| [0536](0536-a-video-may-start-with-sound-however-long-after-the-key-that-chose-it.md) | A video may start with sound however long after the key that chose it | accepted | 2026-12-26 |
 
 ## Testing
 

@@ -43,7 +43,8 @@ This folder is the build context of the four images, flat.
 - In the container:
   - `unos-kiosk.sh`, the loop: Cog at the menu, or `kiosk-blank` while the screen is off, with the
     settings of an Intel GPU before Skylake when the host has one (ADR-0525); the data in `/data`, the
-    caches in the tmpfs `/cache` (ADR-0527), and no film buffered on the disk (ADR-0531);
+    caches in the tmpfs `/cache` (ADR-0527), no film buffered on the disk (ADR-0531), and a video that may
+    start with sound however long after the key that chose it (ADR-0536);
   - `remote-keys.py`, the remote's keymap (OK to Enter, Back to Esc, the mic to Search);
   - `kiosk-keys.py`, the keys that are not the page's: Home, Back held for 1 s, Power (the host's
     with `UNOS_KIOSK_POWER=host`, the kitchen PC's), the volume, the air mouse's cursor; an rc-core device (an

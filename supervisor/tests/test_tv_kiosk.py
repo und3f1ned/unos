@@ -2267,27 +2267,45 @@ def test_the_loop_ends_a_page_process_that_outlived_cog_before_it_starts_the_nex
     assert "--webprocess-failure=exit" in did[0].split() and did[0].endswith(" http://127.0.0.1:8090/")
 
 
-def test_cog_runs_with_the_subtitle_tracer_and_without_webkits_disk_buffer(tmp_path):
-    # WebKit joins a file's subtitle streams in a concat element, and a Matroska film whose first
-    # subtitle stream starts late never starts: GStreamer loads kiosksubs.c's tracer by its name in
-    # GST_TRACERS. And WebKit, buffering a film on the disk, can leave it paused for good (ADR-0531).
+def _starts_cog(tmp_path: Path, says: str) -> list[str]:
+    """What unos-kiosk.sh's Cog says, a shell's words that print lines, when the loop starts it once."""
     bin_, seen = tmp_path / "bin", tmp_path / "seen"
     bin_.mkdir()
-    for name, body in {"cog": f'echo "$GST_TRACERS" "$WPE_SHELL_DISABLE_MEDIA_DISK_CACHE" >> "{seen}"; kill -TERM $PPID',
+    for name, body in {"cog": f'{says} >> "{seen}"; kill -TERM $PPID',
                        "pkill": "exit 1", "python3": "exit 0", "sleep": "exit 0"}.items():
         (bin_ / name).write_text(f"#!/bin/sh\n{body}\n")
         (bin_ / name).chmod(0o755)
     loop = (TV / "unos-kiosk.sh").read_text().replace("/tmp/unos-kiosk", str(tmp_path / "run")) \
         .replace("=/data/", f"={tmp_path}/data/").replace("=/cache", f"={tmp_path}/cache")
-
     subprocess.run(["sh", "-c", loop], env={"PATH": f"{bin_}:{os.environ['PATH']}"}, capture_output=True,
                    timeout=60, start_new_session=True)
+    return seen.read_text().splitlines()
+
+
+def test_cog_runs_with_the_subtitle_tracer_and_without_webkits_disk_buffer(tmp_path):
+    # WebKit joins a file's subtitle streams in a concat element, and a Matroska film whose first
+    # subtitle stream starts late never starts: GStreamer loads kiosksubs.c's tracer by its name in
+    # GST_TRACERS. And WebKit, buffering a film on the disk, can leave it paused for good (ADR-0531).
+    seen = _starts_cog(tmp_path, r'printf "%s\n" "$GST_TRACERS" "$WPE_SHELL_DISABLE_MEDIA_DISK_CACHE"')
 
     source = (TV / "kiosksubs.c").read_text()
     registered = re.findall(r'gst_tracer_register \(plugin, "([^"]+)"', source)
-    assert registered == ["kiosksubs"] and seen.read_text().split() == [*registered, "1"]
+    assert registered == ["kiosksubs"] and seen == [*registered, "1"]
     # GStreamer takes the plugin of libgst<name>.so only under that name.
     assert re.findall(r"GST_PLUGIN_DEFINE \(GST_VERSION_MAJOR, GST_VERSION_MINOR, (\w+),", source) == registered
+
+
+def test_a_video_may_start_with_sound_however_long_after_the_key_that_chose_it(tmp_path):
+    # WebKit's autoplay policy, which Cog 0.18.4 cannot set, pauses a video with sound that the page
+    # loads more than 5 s after a key: on a slow network YouTube's stood paused until the next key
+    # (ADR-0536). The feature counts any earlier key in the page instead. Cog exits at once with a feature
+    # that WebKit does not know, so each image's build looks for it.
+    arguments = _starts_cog(tmp_path, r'printf "%s\n" "$@"')
+
+    features = [argument for argument in arguments if argument.startswith("--features")]
+    assert features == ["--features=MediaUserGestureInheritsFromDocument"]
+    for name in RECIPES:
+        assert "RUN cog --features=help | grep -q MediaUserGestureInheritsFromDocument" in _stages(name)[-1], name
 
 
 def test_every_image_installs_the_subtitle_tracer_where_gstreamer_looks_for_plugins():
