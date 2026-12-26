@@ -2,6 +2,7 @@
 """The unos-kiosk player's local web server, on 127.0.0.1 only:
     /                 the menu (www/menu.html); other paths under / are files of www/
     /api/list?path=P  JSON of folder P: its folders and video files
+    /api/film         JSON of how the share of the last network video stands: answers, waiting, lost
     /media/P          a video file, with Range requests, so that WebKit can seek
     /subs/P           the .srt next to video P as WebVTT (UTF-8, else CP1251)
 P is a path below the media root, read-only (the host's pools), or a path of the network's shares
@@ -10,12 +11,14 @@ a share that opens as guest, //HOST their shares, //HOST/SHARE/... their folders
 the address that the search found. Dot names, apps, lost+found and the copies of restores (restore_*, restored-*), at any
 depth, are neither listed nor served, on the network in any case, nor is anything a link reaches
 outside the root, nor a file that is no video, nor a request whose Host is not this server's own:
-a page of another site that a name of its own leads here reads nothing (ADR-0511).
+a page of another site that a name of its own leads here reads nothing (ADR-0511). A network video
+waits for a share that stops answering, and goes on where it stood (ADR-0535).
 
     kiosk-media.py [--root /media] [--www /usr/local/share/unos-kiosk/www] [--port 8090] [--lan ADDRESS/PREFIX]
 """
 import argparse
 import contextlib
+import errno
 import ipaddress
 import json
 import math
@@ -23,6 +26,7 @@ import mimetypes
 import os
 import re
 import secrets
+import select
 import shutil
 import socket
 import stat
@@ -56,6 +60,9 @@ NAME_WAIT = 0.5  # seconds for DNS to name the hosts that the scan alone found, 
 NAME_MAX = 64  # characters of a host's name
 SMB_TIMEOUT_MS = 5000  # libsmbclient's wait for an answer, 20 s by its default
 PROBE_TIMEOUT = 1  # seconds for a host's SMB port to accept, before libsmbclient connects
+NET_PATIENCE = 300  # seconds that a film waits for a share that stopped answering
+NET_RETRY = 1  # seconds between two tries of a share that does not answer
+NET_NO_FILE = {errno.ENOENT, errno.EACCES, errno.EPERM, errno.ENOTDIR, errno.EISDIR}  # an answer: no such video
 
 
 def hidden(name):
@@ -294,8 +301,8 @@ class Smb:
                 return fn(*args)
             except OSError:
                 raise
-            except Exception as e:  # smbc's errors are its own classes, whatever the cause
-                raise OSError(str(e)) from e
+            except Exception as e:  # an errno that smbc has no class for comes as a RuntimeError of it
+                raise OSError(*e.args) from e
 
     @staticmethod
     def reachable(host):
@@ -330,7 +337,7 @@ class Smb:
         info = self.call(f.fstat)
         if not stat.S_ISREG(info[0]):
             self.call(f.close)
-            raise OSError("not a file")
+            raise OSError(errno.EISDIR, "not a file")
         return SmbFile(self, f), info[6]
 
 
@@ -346,6 +353,68 @@ class SmbFile:
 
     def close(self):
         self.smb.call(self.f.close)
+
+
+class Film:
+    """A video of a share that outlives the share's silence (ADR-0535). WebKit takes an answer that
+    breaks off for the end of the film, so a call that fails does not end it: the file is closed, and
+    opened again where the film stood, every NET_RETRY seconds, until the share answers, the player
+    leaves or NET_PATIENCE seconds are over. share says how it stands, for the page: "answers",
+    "waiting" or "lost". A share that has no such file is waited for only when the film was there
+    before (known): a NAS that starts has its shares before their files."""
+
+    def __init__(self, smb, where, left, known=False):
+        self.smb, self.where, self.known = smb, where, known
+        self.left = left  # left(seconds): whether the player leaves within them
+        self.f, self.size, self.at, self.share = None, None, 0, "answers"
+
+    def open(self):
+        """The film's size, or at once an OSError of NET_NO_FILE for a film that is not known."""
+        return self.patiently(lambda: self.size)
+
+    def seek(self, offset):
+        self.at = offset
+        self.patiently(lambda: self.f.seek(offset))
+
+    def read(self, size):
+        def read():
+            data = self.f.read(size)
+            if not data:
+                raise OSError("the file ends before its size")
+            return data
+
+        data = self.patiently(read)
+        self.at += len(data)
+        return data
+
+    def close(self):
+        f, self.f = self.f, None
+        if f:
+            with contextlib.suppress(OSError):
+                f.close()
+
+    def patiently(self, call):
+        end = None
+        while True:
+            try:
+                if self.f is None:
+                    self.f, size = self.smb.open(*self.where)
+                    if self.size not in (None, size):
+                        raise OSError("another file has the film's name now")
+                    self.size, self.known = size, True
+                    self.f.seek(self.at)
+                result = call()
+                self.share = "answers"
+                return result
+            except OSError as e:
+                if not self.known and e.errno in NET_NO_FILE:
+                    self.share = "answers"
+                    raise
+                end = end or time.monotonic() + NET_PATIENCE
+                self.share = "waiting" if time.monotonic() < end else "lost"
+                self.close()
+                if self.share == "lost" or self.left(NET_RETRY):
+                    raise
 
 
 class Network:
@@ -380,6 +449,7 @@ class Network:
 class Handler(BaseHTTPRequestHandler):
     root = www = ""
     net = None  # a Network, or no network shares
+    film = None  # the Film of the last answer with a network video
 
     def log_message(self, fmt, *args):
         pass
@@ -424,6 +494,8 @@ class Handler(BaseHTTPRequestHandler):
         if self.headers.get("Host") not in (f"127.0.0.1:{port}", f"localhost:{port}"):
             return self.send_error(403)
         try:
+            if path == "/api/film":
+                return self.send_json({"share": self.film.share if self.film else "answers"})
             if path == "/api/list":
                 rel = parse_qs(url.query).get("path", [""])[0]
                 return self.net_list(rel) if rel.startswith(NET) else self.list(rel)
@@ -535,15 +607,26 @@ class Handler(BaseHTTPRequestHandler):
         kind = os.path.splitext(parts[-1])[1].lower() if parts else ""
         if kind not in VIDEO:
             return self.send_error(404)
+        where, last = (parts[0], parts[1], "/".join(parts[2:])), self.film
+        film = type(self).film = Film(self.net.smb, where, self.left, bool(last and last.known and last.where == where))
         try:
-            f, size = self.net.smb.open(parts[0], parts[1], "/".join(parts[2:]))
+            size = film.open()
         except OSError:
-            return self.send_error(404)
+            return self.send_error(404 if film.share == "answers" else 503)
         try:
-            with contextlib.closing(f):
-                self.send_ranged(f, size, kind, NET_CHUNK)
-        except OSError:  # the player left, or the host stopped answering after the headers
+            with contextlib.closing(film):
+                self.send_ranged(film, size, kind, NET_CHUNK)
+        except OSError:  # the player left, or the share did not come back
             self.close_connection = True
+
+    def left(self, seconds):
+        """Whether the player closes its connection within seconds."""
+        if not select.select([self.connection], [], [], seconds)[0]:
+            return False
+        if not self.connection.recv(1, socket.MSG_PEEK):
+            return True
+        time.sleep(seconds)  # it sent more than its request, which nothing reads
+        return False
 
     def subs(self, rel):
         path = self.inside(rel)

@@ -577,6 +577,7 @@ and this index, and `make check-fast` runs it.
 | [0532](0532-the-remotes-volume-goes-up-to-150-percent-for-films-whose-surround-sound-is-mixed-down.md) | The remote's volume goes up to 150 percent, for films whose surround sound is mixed down | accepted | 2026-12-16 |
 | [0533](0533-a-frame-that-comes-during-a-page-flip-waits-in-cogs-gles-renderer.md) | A frame that comes during a page flip waits in Cog's GLES renderer | accepted | 2026-12-26 |
 | [0534](0534-after-a-jump-webkit-hears-of-a-films-buffer-only-once-it-has-been-full.md) | After a jump WebKit hears of a film's buffer only once it has been full | accepted | 2026-12-26 |
+| [0535](0535-a-film-waits-for-a-share-that-stops-answering-and-the-page-asks-why-a-film-ended.md) | A film waits for a share that stops answering, and the page asks why a film ended | accepted | 2026-12-26 |
 
 ## Testing
 

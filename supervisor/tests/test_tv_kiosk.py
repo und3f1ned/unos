@@ -7,8 +7,11 @@
   Its network shares (ADR-0512) run over a fake SMB layer: the hosts of the LAN that answer a
   unicast mDNS query for _smb._tcp, or whose port 445 accepts, by their name in DNS, with real UDP
   and TCP exchanges on the loopback, the shares that open as guest, their folders and videos under
-  the same rules, case-insensitive, and Range requests.
+  the same rules, case-insensitive, and Range requests. A film waits for a share that stops
+  answering and goes on where it stood (ADR-0535).
   The SMB layer itself runs against a stand-in of python3-smbc.
+- The player of www/videos.html runs with node, in a stand-in of its page: what it does when a film
+  is over, and when the film's share does not answer (ADR-0535). Without node the tests skip.
 - unos-kiosk-host.sh, the host's `/usr/local/sbin/unos-kiosk`, runs with a fake docker and ip: `start` with
   every argument of its `docker run` checked (the pools read-only with what the player hides
   covered, no port published, no privilege, the device nodes of the K1, the host's LAN), `stop`
@@ -47,6 +50,7 @@ from __future__ import annotations
 
 import ast
 import configparser
+import errno
 import http.client
 import importlib.util
 import io
@@ -61,6 +65,7 @@ import struct
 import subprocess
 import sys
 import threading
+import time
 import types
 from collections.abc import Iterator
 from http.server import ThreadingHTTPServer
@@ -146,19 +151,21 @@ def www(tmp_path: Path) -> Path:
 class FakeSmb:
     """kiosk-media.py's SMB layer over a tree: {address: {share: folder}}, where a folder is a dict of
     names, a file is bytes and a share that needs a password is None; an address that is missing
-    does not answer. It records each (address, share, path) it is asked for."""
+    does not answer. It records each (address, share, path) it is asked for. The files of broken
+    stop answering for good once their first bytes are read; those of gaps, {file: calls}, fail so
+    many calls then, opens included, and answer again."""
 
     def __init__(self, hosts: dict) -> None:
-        self.hosts, self.asked, self.broken = hosts, [], set()
+        self.hosts, self.asked, self.broken, self.gaps = hosts, [], set(), {}
 
     def _node(self, host: str, share: str, rel: str):
         self.asked.append((host, share, rel))
         node = self.hosts.get(host, {}).get(share)
         if node is None:
-            raise OSError("access denied")
+            raise OSError(errno.EACCES, "access denied")
         for part in rel.split("/") if rel else []:
             if not isinstance(node, dict) or part not in node:
-                raise OSError("no such file")
+                raise OSError(errno.ENOENT, "no such file")
             node = node[part]
         return node
 
@@ -182,8 +189,11 @@ class FakeSmb:
     def open(self, host: str, share: str, rel: str):
         node = self._node(host, share, rel)
         if not isinstance(node, bytes):
-            raise OSError("not a file")
-        return (_Gone if (host, share, rel) in self.broken else io.BytesIO)(node), len(node)
+            raise OSError(errno.EISDIR, "not a file")
+        file = (host, share, rel)
+        if file in self.gaps:
+            return _Gap(node, self.gaps, file), len(node)
+        return (_Gone if file in self.broken else io.BytesIO)(node), len(node)
 
 
 class _Gone(io.BytesIO):
@@ -196,6 +206,25 @@ class _Gone(io.BytesIO):
 
     def close(self):
         raise OSError("the host does not answer")
+
+
+class _Gap(io.BytesIO):
+    """A file whose host stops answering once its first bytes are read, for gaps[file] calls."""
+
+    def __init__(self, data, gaps, file):
+        super().__init__(data)
+        self.gaps, self.file, self.began = gaps, file, gaps.get("began", False)
+        self.silent()
+
+    def silent(self):
+        if self.gaps.get("began") and self.gaps[self.file] > 0:
+            self.gaps[self.file] -= 1
+            raise TimeoutError(errno.ETIMEDOUT, "timed out")
+
+    def read(self, size=-1):
+        self.silent()
+        self.gaps["began"] = True
+        return super().read(min(size, 4))
 
 
 SRT_CP1251 = "1\r\n00:00:01,500 --> 00:00:02,000\r\nПривет\r\n".encode("cp1251")
@@ -487,7 +516,115 @@ def test_nothing_hidden_on_the_network_is_served(server, smb, path):
     assert all(MEDIA.net_shown(name) for _, _, rel in smb.asked for name in rel.split("/") if rel)
 
 
-def test_a_host_that_stops_answering_mid_video_ends_that_answer_only(server, smb, capsys):
+@pytest.fixture
+def quick(monkeypatch) -> None:
+    """A film tries its share again at once, and gives it up after half a second."""
+    monkeypatch.setattr(MEDIA, "NET_RETRY", 0.01, raising=False)
+    monkeypatch.setattr(MEDIA, "NET_PATIENCE", 0.5, raising=False)
+
+
+FILM = ("192.0.2.10", "Movies", "a.mkv")
+FILM_URL = "/media///192.0.2.10/Movies/a.mkv"
+
+
+def _share(server) -> str:
+    """What the player's page is told of the share of the last film."""
+    status, _, body = _get(server, "/api/film")
+    assert status == 200, body
+    return json.loads(body)["share"]
+
+
+@pytest.mark.parametrize("calls", [1, 5])
+@pytest.mark.parametrize("asked, status, body", [("", 200, b"0123456789"), ("bytes=2-", 206, b"23456789"),
+                                                 ("bytes=1-7", 206, b"1234567")])
+def test_a_film_goes_on_where_it_stood_when_its_share_answers_again(server, smb, quick, calls, asked, status, body):
+    # WebKit takes an answer that breaks off for the film's end: a silent share must not break it (ADR-0535)
+    smb.gaps[FILM] = calls
+
+    assert _get(server, FILM_URL, {"Range": asked} if asked else {})[::2] == (status, body)
+    assert smb.gaps[FILM] == 0 and _share(server) == "answers"
+
+
+def test_a_film_starts_once_its_share_answers(server, smb, quick):
+    # a jump asks for the film anew: while the share is silent, that request waits too
+    smb.gaps.update({FILM: 5, "began": True})
+
+    assert _get(server, FILM_URL, {"Range": "bytes=5-"})[::2] == (206, b"56789")
+
+
+def test_the_page_is_told_that_a_films_share_is_waited_for_and_then_lost(server, smb, quick):
+    smb.broken.add(FILM)
+    assert _share(server) == "answers"  # no film yet
+
+    connection = http.client.HTTPConnection(*server, timeout=10)
+    try:
+        connection.request("GET", FILM_URL)
+        response = connection.getresponse()
+        assert response.read(4) == b"0123" and _share(server) == "waiting"
+        with pytest.raises(http.client.IncompleteRead):
+            response.read()
+    finally:
+        connection.close()
+    assert _share(server) == "lost"
+
+    smb.broken.clear()
+    assert _get(server, FILM_URL)[2] == b"0123456789" and _share(server) == "answers"
+
+
+def test_a_jump_waits_for_a_share_that_is_back_before_its_files(server, smb, quick, monkeypatch):
+    # a NAS that starts: its SMB server answers, and has no film yet that it had a moment ago
+    assert _get(server, FILM_URL)[0] == 200
+    movies = smb.hosts["192.0.2.10"]["Movies"]
+    film, was, tries = movies.pop("a.mkv"), smb.open, []
+
+    def starting(host, share, rel):
+        tries.append(rel)
+        if len(tries) == 4:
+            movies["a.mkv"] = film
+        return was(host, share, rel)
+
+    monkeypatch.setattr(smb, "open", starting)
+    assert _get(server, FILM_URL, {"Range": "bytes=5-"})[::2] == (206, b"56789") and len(tries) == 4
+
+
+def test_a_film_of_a_share_that_does_not_come_back_does_not_start(server, smb, quick):
+    smb.gaps.update({FILM: 10**9, "began": True})
+
+    assert _get(server, FILM_URL)[0] == 503 and _share(server) == "lost"
+
+
+def test_a_film_that_is_another_file_when_the_share_is_back_is_not_mixed_with_it(server, smb, quick, monkeypatch):
+    smb.gaps[FILM] = 3
+    was, films = smb.open, []
+
+    def replaced(host, share, rel):
+        smb.hosts["192.0.2.10"]["Movies"]["a.mkv"] = b"another film" if films else b"0123456789"
+        films.append(rel)
+        return was(host, share, rel)
+
+    monkeypatch.setattr(smb, "open", replaced)
+    with pytest.raises(http.client.IncompleteRead) as broken:
+        _get(server, FILM_URL)
+    assert broken.value.partial == b"0123" and _share(server) == "lost"
+
+
+def test_nothing_is_asked_of_a_silent_share_once_the_player_left(server, smb, quick, monkeypatch):
+    monkeypatch.setattr(MEDIA, "NET_PATIENCE", 60, raising=False)
+    smb.broken.add(FILM)
+    connection = http.client.HTTPConnection(*server, timeout=10)
+    connection.request("GET", FILM_URL)
+    response = connection.getresponse()
+    assert response.read(4) == b"0123" and _share(server) == "waiting"
+    response.close()
+    connection.close()
+
+    time.sleep(0.3)
+    asked = len(smb.asked)
+    time.sleep(0.3)
+    assert len(smb.asked) == asked
+
+
+def test_a_host_that_stops_answering_mid_video_ends_that_answer_only(server, smb, capsys, quick):
     smb.broken.add(("192.0.2.10", "Movies", "a.mkv"))
 
     connection = http.client.HTTPConnection(*server, timeout=10)
@@ -953,6 +1090,11 @@ def test_the_smb_layer_opens_files_only_and_turns_its_errors_into_oserror(fake_s
                  lambda: smb.listdir("192.0.2.10", "Movies", "missing")):
         with pytest.raises(OSError):
             call()
+    # what a film does not wait for, by its errno: libsmbclient's own errors are of other classes
+    for name, number in (("missing.mkv", errno.ENOENT), ("Sub", errno.EISDIR)):
+        with pytest.raises(OSError) as refused:
+            smb.open("192.0.2.10", "Movies", name)
+        assert refused.value.errno == number
 
 
 def test_the_smb_layer_asks_libsmbclient_nothing_of_a_host_whose_port_does_not_accept(fake_smbc):
@@ -998,6 +1140,153 @@ def test_the_server_starts_with_or_without_the_network(monkeypatch, request, cap
     ((address, network),) = started
     assert address == ("127.0.0.1", 8090) and (network and network.lan) == net
     assert ("no network shares" in capsys.readouterr().err) == (lan != "" and smbc == "missing")
+
+
+# the player of www/videos.html, with node (ADR-0535)
+
+# Runs the page's script in a stand-in of the page that shows a folder of two films, and the steps
+# of argv[2]: a key, an event of the video, both at once, a change of the video's or the page's state, a tick of
+# the page's timer; prints what the page shows and keeps after each look.
+PLAYER_RUNNER = r"""
+const vm = require('node:vm');
+const [, script, stepsJson] = process.argv;
+const { folder, kept, steps } = JSON.parse(stepsJson);
+const element = () => {
+  const names = new Set(), seen = {};
+  return { textContent: '', className: '', style: {}, children: [], seen, names,
+    get innerHTML() { return ''; }, set innerHTML(_) { this.children = []; },
+    classList: { add: n => names.add(n), remove: n => names.delete(n), toggle: (n, on) => on ? names.add(n) : names.delete(n) },
+    addEventListener(type, f) { (seen[type] ||= []).push(f); }, appendChild(e) { this.children.push(e); },
+    querySelector: element, scrollIntoView() {}, removeAttribute(n) { delete this[n]; } };
+};
+const elements = {}, get = id => elements[id] ||= element(), page = element(), ticks = [];
+const store = new Map(Object.entries({ 'kiosk-path': folder, ...kept }).map(([k, v]) => [k, JSON.stringify(v)]));
+const video = Object.assign(get('video'), { currentTime: 0, duration: NaN, paused: true, textTracks: [],
+  async play() { this.paused = false; }, pause() { this.paused = true; }, load() { this.currentTime = 0; this.duration = NaN; } });
+const server = { share: 'answers', asked: 0 };
+const ctx = vm.createContext({ console: { log() {} }, location: {}, setTimeout() {}, clearTimeout() {},
+  setInterval: f => ticks.push(f),
+  document: { getElementById: get, createElement: element, addEventListener: page.addEventListener },
+  localStorage: { getItem: k => store.get(k) ?? null, setItem: (k, v) => store.set(k, v), removeItem: k => store.delete(k) },
+  async fetch(url) {
+    if (url.startsWith('/api/list')) return { ok: true, json: async () => ({ path: folder, where: [], entries: [{ name: 'a.mkv' }, { name: 'b.mkv' }] }) };
+    server.asked += 1;
+    if (server.share === null) throw new TypeError('Load failed');
+    return { ok: true, json: async () => ({ share: server.share }) };
+  } });
+const settle = () => new Promise(done => setImmediate(done));
+(async () => {
+  vm.runInContext(script, ctx);
+  await settle();
+  const looks = [];
+  for (const [kind, value] of steps) {
+    if (kind === 'key') page.seen.keydown.forEach(f => f({ key: value, preventDefault() {} }));
+    else if (kind === 'fire') video.seen[value].forEach(f => f({}));
+    else if (kind === 'at once') { video.seen[value[0]].forEach(f => f({})); page.seen.keydown.forEach(f => f({ key: value[1], preventDefault() {} })); }
+    else if (kind === 'video') Object.assign(video, value);
+    else if (kind === 'share') server.share = value;
+    else if (kind === 'tick') ticks.forEach(f => f());
+    else if (kind === 'look') looks.push({ film: video.src ?? null, on: get('player').names.has('on'), says: get('msg').textContent,
+      paused: video.paused, asked: server.asked, places: Object.fromEntries([...store].filter(([k]) => k.startsWith('kiosk-pos:'))
+        .map(([k, v]) => [k.slice(10), JSON.parse(v)])) });
+    await settle();
+  }
+  process.stdout.write(JSON.stringify(looks));
+})();
+"""
+SHARE = "//192.0.2.10/Movies"
+A, B = SHARE + "/a.mkv", SHARE + "/b.mkv"
+
+
+def _player(steps: list, folder: str = SHARE, kept: dict | None = None) -> list[dict]:
+    """What the page shows at each look; the first film of the folder is chosen with OK first."""
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node is not installed")
+    (script,) = re.findall(r"<script>(.*?)</script>", (TV / "www" / "videos.html").read_text(), re.S)
+    todo = {"folder": folder, "kept": kept or {}, "steps": [["key", "Enter"], *steps]}
+    done = subprocess.run([node, "-e", PLAYER_RUNNER, script, json.dumps(todo)], capture_output=True, text=True, timeout=60)
+    assert done.returncode == 0, done.stderr
+    return json.loads(done.stdout)
+
+
+def _plays(at: float, duration: float = 6000) -> list:
+    return [["video", {"currentTime": at, "duration": duration}], ["fire", "timeupdate"]]
+
+
+def _breaks_off(at: float) -> list:
+    """WebKit at the end of what it got of a film: it takes that for the film's length."""
+    return [["video", {"currentTime": at, "duration": at}], ["fire", "timeupdate"], ["video", {"paused": True}], ["fire", "ended"]]
+
+
+@pytest.mark.parametrize("folder", [SHARE, "data/Movies"])
+def test_a_film_that_is_over_loses_its_place_and_the_next_one_starts(folder):
+    (during, over) = _player([*_plays(900), ["look"], *_breaks_off(6000), ["look"]], folder)
+
+    assert during["places"] == {folder + "/a.mkv": 900}
+    assert over["places"] == {} and over["film"].endswith("/b.mkv") and over["on"] and not over["paused"]
+
+
+@pytest.mark.parametrize("share", ["lost", None])  # None: kiosk-media.py itself does not answer
+@pytest.mark.parametrize("sign", ["ended", "error"])
+def test_a_film_whose_share_is_lost_keeps_its_place_and_no_other_starts(share, sign):
+    end = _breaks_off(905) if sign == "ended" else [["fire", "error"]]
+    lost, again, back = _player([*_plays(900), ["share", share], *end, ["look"], ["key", "ArrowRight"], ["key", "Enter"],
+                                 ["look"], *end, ["key", "Escape"], ["look"]])
+
+    assert lost["places"] == {A: 900} and lost["film"] is None and lost["on"]
+    assert "Сетевая папка не отвечает" in lost["says"] and "OK" in lost["says"]
+    assert again["film"].endswith("/a.mkv") and again["says"] == "" and again["places"] == {A: 900}
+    assert back["places"] == {A: 900} and not back["on"]
+
+
+def test_a_film_that_was_resumed_and_lost_at_once_keeps_its_place():
+    (lost,) = _player([["video", {"duration": 6000}], ["fire", "loadedmetadata"], ["share", "lost"],
+                       *_breaks_off(905), ["look"]], kept={"kiosk-pos:" + A: 900})
+
+    assert lost["places"] == {A: 900}
+
+
+def test_a_film_lost_after_a_jump_keeps_the_place_it_jumped_to():
+    (lost,) = _player([*_plays(900), ["key", "ArrowUp"], ["share", "lost"], ["fire", "error"], ["look"]])
+
+    assert lost["places"] == {A: 960}
+
+
+def test_a_film_lost_after_a_jump_to_its_start_begins_anew():
+    (lost,) = _player([*_plays(60), ["key", "ArrowDown"], ["share", "lost"], ["fire", "error"], ["look"]])
+
+    assert lost["places"] == {}
+
+
+@pytest.mark.parametrize("key", ["Escape", "PageDown"])
+def test_a_key_right_after_a_false_end_costs_the_film_no_place(key):
+    # the page still waits for the answer about the share when the key comes
+    (left,) = _player([*_plays(900), ["share", "lost"], *_breaks_off(905)[:-1], ["at once", ["ended", key]], ["look"]])
+
+    assert left["places"] == {A: 900} and left["says"] == "" and left["on"] == (key == "PageDown")
+
+
+def test_back_before_the_share_is_known_leaves_the_player():
+    (left,) = _player([*_plays(900), ["share", "lost"], ["key", "Escape"], ["fire", "ended"], ["look"]])
+
+    assert not left["on"] and left["says"] == "" and left["places"] == {A: 900}
+
+
+def test_the_player_says_that_it_waits_for_the_share_until_the_film_goes_on():
+    waits, goes_on = _player([*_plays(900), ["share", "waiting"], ["tick"], ["tick"], ["look"],
+                              ["share", "answers"], *_plays(901), ["tick"], ["look"]])
+
+    assert waits["says"].startswith("Сетевая папка не отвечает") and waits["film"].endswith("/a.mkv")
+    assert waits["places"] == {A: 900} and goes_on["says"] == ""
+
+
+def test_the_player_asks_of_the_share_only_while_a_film_of_it_stands():
+    for steps, folder in (([["tick"], *_plays(901), ["tick"], *_plays(902), ["tick"]], SHARE),
+                          ([["key", "Enter"], ["tick"], ["tick"], ["tick"]], SHARE),  # paused by the viewer
+                          ([["tick"], ["tick"], ["tick"]], "data/Movies")):
+        (look,) = _player([*_plays(900), ["share", "waiting"], *steps, ["look"]], folder)
+        assert look["asked"] == 0 and look["says"] == ""
 
 
 # unos-kiosk-host.sh and the container it starts

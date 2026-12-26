@@ -666,6 +666,11 @@ manager, encrypted backup uploads, health checks, CI checks).
   and again until a small buffer had filled, and now and then left it paused until a key was pressed. On
   the kitchen PC the sound is now back within 0.4 to 1.8 s, where it took up to 5 s. A film whose
   network stops still waits and goes on from where it stood.
+- **A film in the kiosk outlives a network share that stops answering** (ADR-0535). A silence of more
+  than 5 s ended the film as if it were over: its remembered place was gone, and the next video
+  started. The film now waits for up to 5 minutes and goes on from where it stood, and the screen
+  says that the share does not answer. After that the player says so and keeps the film's place:
+  OK opens the film again there.
 - **The temperature API lists no stand-in readings and no unset thresholds** (ADR-0529).
   `GET /api/v1/system/temperatures` no longer lists an ACPI thermal zone that its firmware leaves at
   0 °C, and the dashboard does not fall back to one. A threshold above 200 °C is now null, such as

@@ -6571,9 +6571,10 @@
       ],
       "passes": false,
       "adr": [
+        "ADR-0535",
         "ADR-0512"
       ],
-      "notes": "Found on 2026-12-26 on the kitchen PC, with the image of main and with that of device.kiosk-jump-hang: with kiosk-media.py stopped for 14 s, its next read of the share failed (SMB_TIMEOUT_MS, 5 s), it broke the file off, and WebKit took that for the film's end: the page removed the film's place and left the player."
+      "notes": "Found on 2026-12-26 on the kitchen PC, with the image of main and with that of device.kiosk-jump-hang: with kiosk-media.py stopped for 14 s, its next read of the share failed (SMB_TIMEOUT_MS, 5 s), it broke the file off, and WebKit took that for the film's end: the page removed the film's place and left the player. Fixed on 2026-12-26 with ADR-0535: the server waits for the share and the page asks why a film ended. The server was checked in the PC's container against the real share, silent for 10 s and gone for 6 s. Open: the three steps on the TV."
     }
   ]
 }
