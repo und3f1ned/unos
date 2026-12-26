@@ -13,6 +13,7 @@
  * page's volume is playbin's own, before this sink, and the two multiply
  * (ADR-0518). */
 #include <gio/gio.h>
+#include <gst/audio/gstaudiosink.h>
 #include <gst/gst.h>
 #include <stdio.h>
 
@@ -105,6 +106,20 @@ volume_changed (GFileMonitor *monitor, GFile *file, GFile *other, GFileMonitorEv
         read_volume (self);
 }
 
+/* A pause stops the sound card's stream and drops what it has not played, as alsasink itself does
+ * with a card that cannot pause (ADR-0530). A stream paused in the card does not outlive a suspend
+ * of the host: the kitchen PC's USB card then takes one buffer and plays none of it, the video waits
+ * for its clock, and after the next pause alsasink's thread waits forever for room in that buffer.
+ * WebKit's main thread waits for the thread when it closes the player: Back did nothing. */
+static void
+stop_on_pause (GstElement *alsasink)
+{
+    GstAudioSinkClass *klass = (GstAudioSinkClass *) G_OBJECT_GET_CLASS (alsasink);
+
+    klass->pause = klass->stop;
+    klass->resume = NULL;
+}
+
 static void
 kiosk_audio_sink_init (KioskAudioSink *self)
 {
@@ -123,6 +138,7 @@ kiosk_audio_sink_init (KioskAudioSink *self)
         g_object_unref (dir);
         return;
     }
+    stop_on_pause (sink);
     self->sink = sink;
     self->gain = gain;
     self->delay = ms * GST_MSECOND;

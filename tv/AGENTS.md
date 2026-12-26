@@ -54,7 +54,8 @@ This folder is the build context of the four images, flat.
     YouTube's capability queries that let it serve more than 1080p30, and no HDR, ADR-0513);
   - `kioskaudiosink.c`, alsasink with the sound's delay (100 ms, `/data/audio-delay-ms`) and the
     remote's volume, on an element without GstStreamVolume, which playbin would set to the page's
-    volume (ADR-0518);
+    volume (ADR-0518); a pause stops the card's stream, which would not outlive a suspend
+    (ADR-0530);
   - `kiosk-media.py` and `www/`, the menu, the video list and the player, on 127.0.0.1:8090: it
     serves only the videos it lists, nothing hidden and nothing a link leads out of the pools,
     and answers only its own Host (ADR-0511). Under its network entry it lists the hosts of the LAN

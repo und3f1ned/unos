@@ -27,7 +27,8 @@
   /proc/bus/input/devices, and its settings of an Intel GPU before Skylake against a fake
   /sys/class/drm (ADR-0525); kiosk-keys.py's is_rc runs against a fake sysfs.
 - kioskaudiosink.c is read as text: the remote's level is on an element that playbin does not take
-  for the page's volume.
+  for the page's volume, and a pause stops the sound card's stream (ADR-0530), with the headers for
+  it in every image's build.
 - yt-keys.js's answers to YouTube's capability queries, HDR's refused, run with node, in a stand-in
   of the page's window: without node the tests skip. So does yt-seek.js, the Raspberry Pi's seek
   of YouTube to a keyframe (ADR-0522), in a stand-in of a media element and its MediaSource, fed
@@ -1970,6 +1971,29 @@ def test_the_pages_volume_leaves_the_remotes_level_alone():
     made = re.findall(r'gst_element_factory_make(?:_full)?\s*\(\s*([^,)]+)', source)
     assert sorted(made) == ['"alsasink"', '"audioamplify"']
     assert re.search(r'g_object_set \(self->gain, "amplification", muted \? 0\.0 : v \* v \* v, NULL\);', source)
+
+
+def test_a_pause_stops_the_sound_cards_stream():
+    # A stream paused in the card does not outlive a suspend: the video never went on, and the page
+    # hung when its player closed (ADR-0530). alsasink pauses in the card where the card can.
+    source = re.sub(r"/\*.*?\*/|//[^\n]*", "", (TV / "kioskaudiosink.c").read_text(), flags=re.DOTALL)
+    stop_on_pause = re.search(r"^stop_on_pause \(GstElement \*alsasink\)\n\{(.*?)^\}", source, re.DOTALL | re.MULTILINE)
+    assert stop_on_pause, "no stop_on_pause"
+    assert "klass->pause = klass->stop;" in stop_on_pause[1]
+    assert "klass->resume = NULL;" in stop_on_pause[1]
+    init = re.search(r"^kiosk_audio_sink_init \(KioskAudioSink \*self\)\n\{(.*?)^\}", source, re.DOTALL | re.MULTILINE)
+    # After the early return for a missing element, so that it runs for the alsasink in use.
+    assert init and "stop_on_pause (sink);" in init[1].rpartition("return;")[2]
+
+
+def test_every_image_builds_the_sound_element_with_the_headers_it_includes():
+    # <gst/audio/gstaudiosink.h> is in libgstreamer-plugins-base1.0-dev, which WebKit's own
+    # development package does not bring.
+    assert "#include <gst/audio/gstaudiosink.h>" in (TV / "kioskaudiosink.c").read_text()
+    for name in RECIPES:
+        stage = next(stage for stage in _stages(name) if stage[0].endswith(" AS native"))
+        installs = " ".join(step for step in stage if "apt-get install" in step)
+        assert "libgstreamer-plugins-base1.0-dev" in installs.split(), name
 
 
 # yt-keys.js, with node

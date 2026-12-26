@@ -6450,6 +6450,27 @@
         "ADR-0528"
       ],
       "notes": "Found on 2026-12-20 with the dependency update of that day (ADR-0528): 3 hangs in 28 runs with 0.168.0, none in 30 with 0.165.1. The TestClient waits in wait_shutdown while the event loop is idle. FastAPI 0.168.0 wraps the app's lifespan in _merge_lifespan_context with the router's _lifespan_dependencies."
+    },
+    {
+      "id": "device.kiosk-sleep-hang",
+      "category": "device",
+      "description": "In the HDMI kiosk a video left on pause while the PC sleeps plays again and closes after the wake: a pause stops the sound card's stream instead of pausing it in the card",
+      "steps": [
+        "On the kitchen PC, a YouTube video on pause, a suspend, a wake and OK: the video plays, its sound card runs (hw_ptr of /proc/asound grows by 48000 a second), and Back twice closes the video and leads to YouTube's home",
+        "Without a suspend, pauses and plays in quick succession leave the video playing after a last play, and Back closes it",
+        "On a BPI-W3, a BPI-F3 and a Raspberry Pi, after a pause and a play the video goes on with its sound on the TV",
+        "supervisor/tests/test_tv_kiosk.py passes: kioskaudiosink.c puts alsasink's stop in place of its pause, and every image's build stage installs the headers for it"
+      ],
+      "verified_by": [
+        "supervisor/tests/test_tv_kiosk.py"
+      ],
+      "passes": false,
+      "adr": [
+        "ADR-0530",
+        "ADR-0513",
+        "ADR-0518"
+      ],
+      "notes": "Found on 2026-12-26: the owner's kiosk now and then could not leave a YouTube video. Checked on the kitchen PC on 2026-12-26 (PROGRESS.md Log); the boards and the Raspberry Pi are open (Open owner actions, 22)."
     }
   ]
 }
