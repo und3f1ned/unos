@@ -6,6 +6,10 @@ significant step. Features and their state live in `feature-list.json`, decision
 
 ## Now
 
+- On 2026-12-26 (Log): films with many tracks play in the kiosk and are not buffered on the disk,
+  `device.kiosk-mkv-subtitles` with ADR-0531, and the remote's volume goes up to 150 %, `device.kiosk-louder`
+  with ADR-0532. The kitchen PC has both since 2026-12-16 in an image built by hand, so it must not take a
+  release without them: its films would stop again.
 - On 2026-12-26 (Log): a YouTube video left on pause plays and closes after the kitchen PC slept,
   `device.kiosk-sleep-hang` with ADR-0530: a pause stops the sound card's stream. The PC runs it in an image
   built by hand from the kiosk's files before ADR-0526; the boards get it with their next kiosk image.
@@ -913,7 +917,8 @@ Open owner actions:
 22. The kiosk from `tv/` on each host, then the steps of its entries on the display and a reboot
     check (ADR-0018): on the BPI-F3 and the BPI-W3 the host script and the image
     (`device.hdmi-kiosk`, `device.kiosk-shares`, `device.kiosk-youtube-faults`,
-    `device.kiosk-sleep-hang`, the Raspberry Pi too: sound after a pause). Done on the
+    `device.kiosk-sleep-hang`, the Raspberry Pi too: sound after a pause; `device.kiosk-mkv-subtitles`: a film
+    of the pools, one with an `.srt`; `device.kiosk-louder`: the volume by ear). Done on the
     kitchen PC on 2026-12-13 (Log), but for the checks its entries name as missing. For step 1
     of `device.kiosk-shares`, a UNOS board with a guest share, if the owner wants one listed:
     the BPI-F3 serves none and refuses the guest (ADR-0339).
@@ -928,6 +933,26 @@ Open owner actions:
     turning the screen off, and a reboot check.
 
 ## Log
+
+### 2026-12-26: Films stuck at 0:00 in the kiosk, and its volume up to 150 % (device.kiosk-mkv-subtitles, device.kiosk-louder, ADR-0531, ADR-0532)
+
+- On 2026-12-16 the owner reported that a film of a network share did not play on the kitchen PC: Only Lovers
+  Left Alive, 18.6 GB, one H.264 video, four audio and four subtitle tracks. ADR-0531 has the two causes, both
+  WebKit's: the `concat` of a file's subtitle streams, and the buffer on the disk.
+- The first fix, the tracer alone, played five films in a headless Cog but not the owner's on the TV: the headless
+  run did not meet the second fault. With `WPE_SHELL_DISABLE_MEDIA_DISK_CACHE=1` too, the film played on the TV
+  for more than 6 minutes, without a wait and with no temporary file of WebKit's open.
+- The owner then asked for more loudness: the remote goes up to 150 % (ADR-0532).
+- The PC has run both since that day in an image built by hand from the kiosk's files of then. This change
+  brings them to the names of ADR-0526 and to the Raspberry Pi's recipe.
+- Two features in one branch, against ADR-0203, at the owner's word: both are the fix of one evening's film.
+- Tests first: those of the loop, the tracer's name and the highest level failed on the code without them.
+- Reviews in a fresh context: two, of the tracer on 2026-12-16 and of the rest. Fixed after them: the ADR no longer says
+  that a file's own subtitles were never shown, that no subtitle stream at all reaches WebKit or that the permanent
+  pause is gone for good; a ledger step that could not fail; the seeks and the 2 MB of read-ahead named; tests of
+  the plugin's name, the recipes' COPY and the volume's bar.
+- Open: the PC slept, so no image of this branch is built yet. The tracer's code is the one compiled on
+  2026-12-16, but for its names. A jump and a film that goes on where it was left are not checked.
 
 ### 2026-12-26: The kiosk leaves a YouTube video after the PC slept (device.kiosk-sleep-hang, ADR-0530)
 

@@ -42,7 +42,7 @@ This folder is the build context of the four images, flat.
 - In the container:
   - `unos-kiosk.sh`, the loop: Cog at the menu, or `kiosk-blank` while the screen is off, with the
     settings of an Intel GPU before Skylake when the host has one (ADR-0525); the data in `/data`, the
-    caches in the tmpfs `/cache` (ADR-0527);
+    caches in the tmpfs `/cache` (ADR-0527), and no film buffered on the disk (ADR-0531);
   - `remote-keys.py`, the remote's keymap (OK to Enter, Back to Esc, the mic to Search);
   - `kiosk-keys.py`, the keys that are not the page's: Home, Back held for 1 s, Power (the host's
     with `UNOS_KIOSK_POWER=host`, the kitchen PC's), the volume, the air mouse's cursor; an rc-core device (an
@@ -54,8 +54,11 @@ This folder is the build context of the four images, flat.
     YouTube's capability queries that let it serve more than 1080p30, and no HDR, ADR-0513);
   - `kioskaudiosink.c`, alsasink with the sound's delay (100 ms, `/data/audio-delay-ms`) and the
     remote's volume, on an element without GstStreamVolume, which playbin would set to the page's
-    volume (ADR-0518); a pause stops the card's stream, which would not outlive a suspend
-    (ADR-0530);
+    volume (ADR-0518), which goes up to 150 % for a film's quiet 5.1 sound (ADR-0532); a pause stops
+    the card's stream, which would not outlive a suspend (ADR-0530);
+  - `kiosksubs.c`, a GStreamer tracer that `unos-kiosk.sh` loads (`GST_TRACERS`): playbin's
+    `uridecodebin` exposes no subtitle stream of a file, which WebKit would join in a `concat`
+    that holds a film whose first one starts late at 0:00 (ADR-0531);
   - `kiosk-media.py` and `www/`, the menu, the video list and the player, on 127.0.0.1:8090: it
     serves only the videos it lists, nothing hidden and nothing a link leads out of the pools,
     and answers only its own Host (ADR-0511). Under its network entry it lists the hosts of the LAN
