@@ -666,6 +666,11 @@ manager, encrypted backup uploads, health checks, CI checks).
   `GET /api/v1/system/temperatures` no longer lists an ACPI thermal zone that its firmware leaves at
   0 °C, and the dashboard does not fall back to one. A threshold above 200 °C is now null, such as
   the 65261.85 °C (FFFFh kelvin) of an NVMe drive's threshold that nobody set.
+- **The kiosk's screen no longer goes black in the middle of a video** (ADR-0533). Thirty minutes after
+  YouTube was opened on the Raspberry Pi, a frame that WebKit drew out of turn could make Cog take the
+  picture off the screen for good, while the sound went on. Such a frame now waits for its turn, and
+  after a frame that the display refuses the picture goes on with the next one. The fix is in the
+  images of the Raspberry Pi, the RK3588 and the PC, whose Intel GPUs before Skylake draw the same way.
 - **The Raspberry Pi's kiosk keeps its sound when the TV comes on** (ADR-0523). A TV that dropped
   HDMI's hot plug for a moment had the Pi's kernel forget the display's EDID, and a screen turned
   on just then went to DVI mode, which carries no sound, until the next time it was turned on. The

@@ -6342,6 +6342,28 @@
       "notes": "Found on the owner's Pi 400 on 2026-12-19 (PROGRESS.md Log): the port in DVI mode after a screen turned on. The host script, installed on the Pi by hand, set the parameter after a reboot on 2026-12-19, and both steps passed: the sound stayed through the TV's off and on and the screen's, the port in HDMI mode. Only the Pi's branch of start() changes: the boards and the PC take the same host script with a release."
     },
     {
+      "id": "device.kiosk-pi400-black",
+      "category": "device",
+      "description": "A video on the kiosk keeps its picture: a frame that comes while a page flip is in flight waits for its turn in Cog's GLES renderer, and after one that the display refuses the picture goes on with the next (tv/cog-drm-gles-flips.patch, in the images of the Raspberry Pi, the RK3588 and the PC); before, the Pi's screen could go black for good 30 minutes after YouTube was opened, with the sound going on",
+      "steps": [
+        "On the Pi, with tv/test-tools/early-frame.c preloaded into Cog and EARLY_MS=500, a YouTube video keeps its picture: the display's plane in /sys/kernel/debug/dri/*/state has a frame buffer, and Cog logs no failed page flip",
+        "With FLIP_FAIL=300 and MODE_FAIL=3, the picture comes back within a few seconds of each refused page flip; with FLIP_FAIL=1 the display's plane never loses its frame buffer",
+        "On the Pi, with nothing preloaded, a YouTube video plays past 30 minutes after YouTube was opened from the menu, with picture and sound",
+        "On the BPI-W3 and on a PC with an Intel GPU before Skylake, the kiosk's new image shows the menu and plays a YouTube video"
+      ],
+      "verified_by": [
+        "supervisor/tests/test_tv_kiosk.py"
+      ],
+      "passes": false,
+      "adr": [
+        "ADR-0533",
+        "ADR-0521",
+        "ADR-0518",
+        "ADR-0525"
+      ],
+      "notes": "Found on the owner's Pi 400 on 2026-12-26 and checked there the same day (PROGRESS.md Log), with the module in a layer on the Pi's old k1/cog image: steps 1 to 3 passed, step 1 at EARLY_MS=30 as well; the old module lost the picture within seconds at EARLY_MS=500. Open: step 4, with the next image of the W3 and the N3160."
+    },
+    {
       "id": "deploy.coral-pcie-driver",
       "category": "deploy",
       "description": "install.sh installs the driver of a Google Coral Edge TPU on PCIe (mini PCIe or M.2) when the host has one without a driver: Google's gasket-driver with UNOS's change for kernels from 6.12 on, built through DKMS, so that Frigate of the App Store detects on it; docs/INSTALL.md says what Frigate does on x86 CPUs without AVX",

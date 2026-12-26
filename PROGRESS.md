@@ -6,6 +6,9 @@ significant step. Features and their state live in `feature-list.json`, decision
 
 ## Now
 
+- On 2026-12-26 (Log): YouTube on the Raspberry Pi 400 no longer goes black for good in the middle of a video,
+  `device.kiosk-pi400-black` with ADR-0533: a frame that comes during a page flip waits in Cog's GLES renderer.
+  The Pi runs it as a layer on its `k1/cog` image; the W3 and the N3160 get it with their next image.
 - On 2026-12-26 (Log): films with many tracks play in the kiosk and are not buffered on the disk,
   `device.kiosk-mkv-subtitles` with ADR-0531, and the remote's volume goes up to 150 %, `device.kiosk-louder`
   with ADR-0532. The kitchen PC has both since 2026-12-16 in an image built by hand, so it must not take a
@@ -933,6 +936,32 @@ Open owner actions:
     turning the screen off, and a reboot check.
 
 ## Log
+
+### 2026-12-26: YouTube on the Raspberry Pi goes black with the sound going on (device.kiosk-pi400-black, ADR-0533)
+
+- The owner: when YouTube plays, the screen goes black after some time and does not come back, the sound going
+  on; the screen must never go off while a video plays. The Pi was healthy (34.5 °C, no throttling, no kernel
+  error), and the kiosk had not turned the screen off, which ends Cog.
+- The kiosk's log had Cog's "Cannot schedule page flip (Device or resource busy)" exactly 30:00 minutes after
+  YouTube was opened, in both sessions of the night before: 20:25:25 and 20:55:25, 22:27:19 and 22:57:19 UTC. It is
+  the life of a page in WebKit's page cache, the menu's here. When it ends, WPEBackend-fdo sends the frame
+  callbacks of the page that is left, and Cog's GLES renderer gets a frame during a page flip (ADR-0533).
+- First suspected and ruled out: the air mouse's cursor, whose plane changes on the same display (1158 moves
+  during a page of 60 frames a second, no failed flip).
+- With an extra frame callback every 500 ms (`tv/test-tools/early-frame.c`), the old module lost the picture
+  within seconds of a video's start: the display's plane without a frame buffer, every later flip busy, the
+  sound going on, as the owner saw. With the new one a video kept playing at an extra callback every 30 ms with
+  no failed flip, came back after a refused flip and two refused modes, and the menu's plane had its frame
+  buffer in 60 samples of 60 with every flip refused.
+- The review in a fresh context found that a flip refused right after the mode was set again would have removed
+  the frame just shown; the frame now counts as shown. The three runs above are of the module with that fix.
+- The real thing on the Pi, nothing preloaded, YouTube opened from the menu at 12:46:36: a long video played
+  through the mark at 13:16:36 with its sound, the plane had a frame buffer in 475 samples of 475 from 13:16:05
+  to 13:17:05, and Cog logged no failed flip. A first run did not count: its video had ended before the mark.
+  The race did not hit at every mark before either, so the runs with the extra callbacks are the proof.
+- Not checked: the W3's and the N3160's images, which take the same patch.
+- The Pi still runs the kiosk under its old name (`k1-tv`), so the new module went into its image as one layer
+  (`k1/cog:latest`; the image before is `k1/cog:previous`), and not with `deploy/kiosk.sh`.
 
 ### 2026-12-26: Films stuck at 0:00 in the kiosk, and its volume up to 150 % (device.kiosk-mkv-subtitles, device.kiosk-louder, ADR-0531, ADR-0532)
 

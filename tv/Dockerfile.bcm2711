@@ -25,12 +25,14 @@ RUN pc=$(pkg-config --list-all | awk '/^wpe-web-process-extension-2/ {print $1; 
       $(pkg-config --cflags --libs gstreamer-1.0) \
  && gcc -O2 -Wall -Werror -o /src/kiosk-blank /src/kiosk-blank.c $(pkg-config --cflags --libs libdrm)
 
-# Cog's DRM platform rebuilt with three patches. cog-drm-rk3588.patch, because the Pi's other HDMI
+# Cog's DRM platform rebuilt with four patches. cog-drm-rk3588.patch, because the Pi's other HDMI
 # port and its Writeback connector have no modes (a NULL modes: the crash with
 # COG_PLATFORM_DRM_CURSOR, the air mouse); cog-drm-buffers.patch, because a GPU driver may drop a
 # spare frame buffer some minutes into a video (ADR-0518); cog-drm-pi-cursor.patch, because Cog put
 # its cursor on the first CRTC's cursor plane, on the Pi its Writeback's, and the display then
-# showed its first frame only. This commit, Cog 0.18.4, has the fix of its own that the Pi 4 needed
+# showed its first frame only; cog-drm-gles-flips.patch, because the GLES renderer lost the picture for
+# good, the sound going on, when a frame came during a page flip, as 30 minutes after YouTube was opened
+# (ADR-0533). This commit, Cog 0.18.4, has the fix of its own that the Pi 4 needed
 # (#614): Cog takes the CRTC that the display's encoder is on.
 FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS cog
 ARG DEBIAN_FRONTEND=noninteractive
@@ -40,11 +42,11 @@ RUN apt-get update \
       libwpewebkit-2.0-dev libwpe-1.0-dev libwpebackend-fdo-1.0-dev libsoup-3.0-dev libglib2.0-dev \
       libepoxy-dev libdrm-dev libgbm-dev libinput-dev libudev-dev libegl-dev libwayland-dev \
  && rm -rf /var/lib/apt/lists/*
-COPY cog-drm-rk3588.patch cog-drm-buffers.patch cog-drm-pi-cursor.patch /src/
+COPY cog-drm-rk3588.patch cog-drm-buffers.patch cog-drm-pi-cursor.patch cog-drm-gles-flips.patch /src/
 RUN git init -q /src/cog && cd /src/cog \
  && git fetch -q --depth 1 https://github.com/Igalia/cog "$COG_COMMIT" && git checkout -q FETCH_HEAD \
  && git apply /src/cog-drm-rk3588.patch && git apply /src/cog-drm-buffers.patch \
- && git apply /src/cog-drm-pi-cursor.patch \
+ && git apply /src/cog-drm-pi-cursor.patch && git apply /src/cog-drm-gles-flips.patch \
  && meson setup build -Dplatforms=drm -Dprograms=false -Dmanpages=false \
  && ninja -C build platform/drm/libcogplatform-drm.so
 

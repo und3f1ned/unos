@@ -20,20 +20,21 @@ This folder is the build context of the four images, flat.
 - Image recipes. `Dockerfile` is the BPI-F3's (K1): Debian 13 with Bianbu 2.3.5's VPU plugin,
   MPP and PowerVR userspace, which `collect-bianbu.sh` and `pick-deps.sh` copy out of Bianbu.
   `Dockerfile.rk3588` is the BPI-W3's (RK3588): Rockchip MPP, gstreamer-rockchip and libmali,
-  each pinned by its commit, and Cog's DRM platform rebuilt with `cog-drm-rk3588.patch` and
-  `cog-drm-buffers.patch` (ADR-0518).
+  each pinned by its commit, and Cog's DRM platform rebuilt with `cog-drm-rk3588.patch`,
+  `cog-drm-buffers.patch` (ADR-0518) and `cog-drm-gles-flips.patch` (ADR-0533).
   `Dockerfile.x86` is the PC's (Intel graphics): VA-API on Intel's media driver, no AV1 decoder,
   and Cog's DRM platform rebuilt with `cog-drm-rk3588.patch`, `cog-drm-x86-cursor.patch`,
-  `cog-drm-buffers.patch` and `cog-drm-pi-cursor.patch` (the cursor on the display's CRTC)
-  (ADR-0513, ADR-0525); for a GPU before Skylake (Gen6 to Gen8, a Celeron N3160's HD 400), `unos-kiosk.sh` picks
+  `cog-drm-buffers.patch`, `cog-drm-pi-cursor.patch` (the cursor on the display's CRTC) and
+  `cog-drm-gles-flips.patch` (ADR-0513, ADR-0525, ADR-0533); for a GPU before Skylake (Gen6 to Gen8, a Celeron N3160's HD 400), `unos-kiosk.sh` picks
   VA-API on i965, Cog's GLES renderer in 8-bit colour, the display's mode up to 1080p60 and no
   VP9 decoder, so that YouTube serves H.264 (ADR-0525). `Dockerfile.bcm2711` is the Raspberry Pi 4's (the Pi 400): Debian's packages alone,
   H.264 and HEVC decoded by the Pi's V4L2 decoders, WebKit's DMA-BUF video sink off (it garbles
   the HEVC decoder's tiled frames), no decoder of VP9 or AV1, Cog's GLES renderer, the
   display's mode up to 1080p60, YouTube's seeks to a keyframe (`UNOS_KIOSK_KEYFRAME_SEEK`, ADR-0522),
   and Cog's DRM platform rebuilt with
-  `cog-drm-rk3588.patch`, `cog-drm-buffers.patch` and `cog-drm-pi-cursor.patch` (the cursor on the
-  display's CRTC) (ADR-0521). The four final stages copy the same kiosk files, and the base images are pinned
+  `cog-drm-rk3588.patch`, `cog-drm-buffers.patch`, `cog-drm-pi-cursor.patch` (the cursor on the
+  display's CRTC) and `cog-drm-gles-flips.patch` (a frame that comes during a page flip waits, or the
+  screen goes black for good; ADR-0533) (ADR-0521). The four final stages copy the same kiosk files, and the base images are pinned
   by tag and digest (ADR-0305). None takes a build argument. A release publishes the images of
   `Dockerfile.x86`, `Dockerfile.rk3588` (with Arm's licence of libmali, which allows it only so) and
   `Dockerfile.bcm2711` on GHCR as `unos-kiosk-<recipe>:<key>`, the key of what of this folder the build
@@ -122,7 +123,8 @@ This folder is the build context of the four images, flat.
   what the input devices send, `drm-shot.py` saves the RK3588's primary plane as a PPM, and
   `Dockerfile.shot-x86` builds `unos-kiosk-shot` from `drm-shot-egl.c`, which saves an i915 display's
   plane, read through the GPU; `make-edid.py` writes an EDID of an HDMI sink with stereo sound,
-  for a display that gives none (ADR-0521).
+  for a display that gives none (ADR-0521); `early-frame.c`, preloaded into Cog, asks for frames out
+  of turn and refuses page flips, the check of `cog-drm-gles-flips.patch` on a host (ADR-0533).
 
 ## On the hosts
 

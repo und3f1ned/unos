@@ -575,6 +575,7 @@ and this index, and `make check-fast` runs it.
 | [0530](0530-a-pause-in-the-kiosk-stops-the-sound-cards-stream-instead-of-pausing-it-in-the-card.md) | A pause in the kiosk stops the sound card's stream instead of pausing it in the card | accepted | 2026-12-26 |
 | [0531](0531-the-kiosk-keeps-a-video-files-own-subtitle-streams-from-webkit-and-streams-a-film-without-webkits-disk-buffer.md) | The kiosk keeps a video file's own subtitle streams from WebKit and streams a film without WebKit's disk buffer | accepted | 2026-12-16 |
 | [0532](0532-the-remotes-volume-goes-up-to-150-percent-for-films-whose-surround-sound-is-mixed-down.md) | The remote's volume goes up to 150 percent, for films whose surround sound is mixed down | accepted | 2026-12-16 |
+| [0533](0533-a-frame-that-comes-during-a-page-flip-waits-in-cogs-gles-renderer.md) | A frame that comes during a page flip waits in Cog's GLES renderer | accepted | 2026-12-26 |
 
 ## Testing
 

@@ -1822,15 +1822,17 @@ COG = ("https://github.com/Igalia/cog", "COG_COMMIT")
 @pytest.mark.parametrize("name, pinned, fetched, patches", [
     ("Dockerfile.rk3588", {"MPP_COMMIT", "GST_RK_COMMIT", "LIBMALI_COMMIT", "COG_COMMIT"},
      [COG, ("https://github.com/nyanmisaka/rk-mirrors", "GST_RK_COMMIT"), ("https://github.com/rockchip-linux/mpp", "MPP_COMMIT")],
-     ["cog-drm-rk3588.patch", "cog-drm-buffers.patch"]),
+     ["cog-drm-rk3588.patch", "cog-drm-buffers.patch", "cog-drm-gles-flips.patch"]),
     # the PC's Cog: the RK3588's patch for connectors without modes, i915's cursor size, the
-    # frames' buffers, and its cursor on the display's CRTC (a Braswell's HDMI is on pipe C, ADR-0525)
+    # frames' buffers, its cursor on the display's CRTC (a Braswell's HDMI is on pipe C), and the GLES
+    # renderer's page flips, for the GPUs drawn with it (ADR-0525, ADR-0533)
     ("Dockerfile.x86", {"COG_COMMIT"}, [COG],
-     ["cog-drm-rk3588.patch", "cog-drm-x86-cursor.patch", "cog-drm-buffers.patch", "cog-drm-pi-cursor.patch"]),
+     ["cog-drm-rk3588.patch", "cog-drm-x86-cursor.patch", "cog-drm-buffers.patch", "cog-drm-pi-cursor.patch",
+      "cog-drm-gles-flips.patch"]),
     # the Raspberry Pi's Cog: the PC's patches but i915's cursor size, and its cursor on the display's
     # CRTC, not on the first one (its Writeback's)
     ("Dockerfile.bcm2711", {"COG_COMMIT"}, [COG],
-     ["cog-drm-rk3588.patch", "cog-drm-buffers.patch", "cog-drm-pi-cursor.patch"]),
+     ["cog-drm-rk3588.patch", "cog-drm-buffers.patch", "cog-drm-pi-cursor.patch", "cog-drm-gles-flips.patch"]),
 ])
 def test_every_fetched_source_is_pinned_by_its_full_commit(name, pinned, fetched, patches):
     text = (TV / name).read_text()
@@ -1856,7 +1858,7 @@ def test_every_fetched_source_is_pinned_by_its_full_commit(name, pinned, fetched
 
 
 @pytest.mark.parametrize("patch", ["cog-drm-rk3588.patch", "cog-drm-x86-cursor.patch", "cog-drm-buffers.patch",
-                                   "cog-drm-pi-cursor.patch"])
+                                   "cog-drm-pi-cursor.patch", "cog-drm-gles-flips.patch"])
 def test_each_patch_of_cog_applies_to_the_lines_it_names(tmp_path, patch):
     # git apply against a stand-in of the files it changes, with its old lines where its hunks put
     # them: a hunk whose counts or lines do not add up fails the image's build only on its host.
