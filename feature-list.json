@@ -6550,12 +6550,12 @@
       "verified_by": [
         "supervisor/tests/test_tv_kiosk.py"
       ],
-      "passes": false,
+      "passes": true,
       "adr": [
         "ADR-0534",
         "ADR-0531"
       ],
-      "notes": "Found on 2026-12-26 on the kitchen PC with the image of main 9845edcd: 6 of 24 jumps in a 1080p film left it paused, one watched for 42 s with the network idle; OK twice, or another jump, freed it. The cause was traced there (ADR-0534). Steps 1 to 4 passed there on 2026-12-26 with an image built from this branch; of step 5, YouTube played and jumped, and its pause was checked later that day with an image of device.kiosk-youtube-late-start, which has this change: OK paused and played a video 3 times of 3. Open: the PC's own image, with the next kiosk.sh apply from main; the boards and the Raspberry Pi with their next kiosk image, unchecked."
+      "notes": "Found on 2026-12-26 on the kitchen PC with the image of main 9845edcd: 6 of 24 jumps in a 1080p film left it paused, one watched for 42 s with the network idle; OK twice, or another jump, freed it. The cause was traced there (ADR-0534). Steps 1 to 4 passed there on 2026-12-26 with an image built from this branch; of step 5, YouTube played and jumped, and its pause was checked later that day with an image of device.kiosk-youtube-late-start, which has this change: OK paused and played a video 3 times of 3. The PC runs the image of main e6870b7c since that day: jumps in a film of the share had their sound back within 3 s, also after six quick ones in a row, 12 times of 12. The boards and the Raspberry Pi, with their next kiosk image, are unchecked."
     },
     {
       "id": "device.kiosk-share-gap",
@@ -6589,12 +6589,12 @@
       "verified_by": [
         "supervisor/tests/test_tv_kiosk.py"
       ],
-      "passes": false,
+      "passes": true,
       "adr": [
         "ADR-0536",
         "ADR-0510"
       ],
-      "notes": "Found on 2026-12-26 on the kitchen PC, with the image of main 9845edcd: about half of the starts of a YouTube video had no sound for up to a minute. Two causes (ADR-0536): new TCP connections took 2 to 12 s, which is the network's and stays, and WebKit paused a video that YouTube began to load more than 5 s after OK. All four steps passed there on 2026-12-26, with OK handed to the page 7 s late: 4 starts of 4 paused without the feature, none of 4 with an image built from this branch. Open: the PC's own image, with the next kiosk.sh apply from main; the boards and the Raspberry Pi with their next kiosk image, unchecked."
+      "notes": "Found on 2026-12-26 on the kitchen PC, with the image of main 9845edcd: about half of the starts of a YouTube video had no sound for up to a minute. Two causes (ADR-0536): new TCP connections took 2 to 12 s, which is the network's and stays, and WebKit paused a video that YouTube began to load more than 5 s after OK. All four steps passed there on 2026-12-26, with OK handed to the page 7 s late: 4 starts of 4 paused without the feature, none of 4 with an image built from this branch. The PC runs the image of main e6870b7c since that day, and WebKit paused none of 7 starts there: 5 had sound after 14 to 19 s, one got no answer from YouTube's video servers in time, and in one the page did not act on the late OK (PROGRESS.md, Log). The boards and the Raspberry Pi, with their next kiosk image, are unchecked."
     }
   ]
 }

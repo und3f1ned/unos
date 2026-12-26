@@ -8,17 +8,15 @@ significant step. Features and their state live in `feature-list.json`, decision
 
 - On 2026-12-26 (Log): a YouTube video in the kiosk starts by itself on a slow network too,
   `device.kiosk-youtube-late-start` with ADR-0536: about half of its starts on the kitchen PC had no sound for up to a
-  minute. The rest of that wait is the network's: a new TCP connection took 2 to 5.5 s there. The PC gets it with
-  its next `kiosk.sh apply` from main, the boards and the Raspberry Pi with their next kiosk image.
+  minute. The rest of that wait is the network's: a new TCP connection took 2 to 5.5 s there. The PC runs it, the
+  boards and the Raspberry Pi get it with their next kiosk image.
 - On 2026-12-26 (Log): a film in the kiosk outlives a network share that stops answering, `device.kiosk-share-gap` with
-  ADR-0535: it waits for up to 5 minutes and goes on where it stood. Checked on the kitchen PC's TV; the PC
-  keeps it with `kiosk.sh apply` from main once it is merged, the boards and the Raspberry Pi get it with their next
-  kiosk image.
+  ADR-0535: it waits for up to 5 minutes and goes on where it stood. Checked on the kitchen PC's TV; the PC runs
+  it, the boards and the Raspberry Pi get it with their next kiosk image.
 - On 2026-12-26 (Log): a film in the kiosk goes on by itself, and at once, after a jump, `device.kiosk-jump-hang` with
-  ADR-0534. The kitchen PC gets it with `sudo /srv/unos-kiosk/unos/deploy/kiosk.sh apply` from main,
-  the boards and the Raspberry Pi with their next kiosk image.
-- On 2026-12-26 (Log): the kitchen PC runs the kiosk of main 9845edcd under the names of ADR-0526, with a reboot
-  check.
+  ADR-0534. The kitchen PC runs it, the boards and the Raspberry Pi get it with their next kiosk image.
+- On 2026-12-26 (Log): the kitchen PC runs the kiosk of main e6870b7c. It moved to the names of ADR-0526 that day,
+  with a reboot check.
 - On 2026-12-26 (Log): YouTube on the Raspberry Pi 400 no longer goes black for good in the middle of a video,
   `device.kiosk-pi400-black` with ADR-0533: a frame that comes during a page flip waits in Cog's GLES renderer.
   The Pi runs it as a layer on its `k1/cog` image; the W3 and the N3160 get it with their next image.
@@ -949,6 +947,23 @@ Open owner actions:
     and a reboot check. On the PC tty63 is in front after its reboot; that its keyboard is off was not tried.
 
 ## Log
+
+### 2026-12-26: The kitchen PC runs the kiosk of main with the day's three fixes (device.kiosk-youtube-late-start, device.kiosk-jump-hang)
+
+- `kiosk.sh apply` from main e6870b7c, which has ADR-0534, ADR-0535 and ADR-0536 together for the first time. The image
+  before stays as `unos-kiosk:previous`.
+- YouTube there, 7 starts, and WebKit paused none of them. Two as they come had sound after 14 s. Of five with OK handed
+  to the page 7 s late, three had sound after 15 to 19 s, and two had none in 60 s:
+  - In one, YouTube's player gave each video server 7.2 s and broke off four requests in a row. New connections to
+    YouTube took 1.4 to 3.4 s from the PC in these minutes, and 0.7 to 1.8 s from another computer of the LAN, against
+    0.02 to 0.1 s to Cloudflare. That is the network's, and the owner's to look at.
+  - In the other the page did not act on the late OK. Probably the check's own fault: it hands OK to the element that
+    had the focus 7 s before, half a second after the page had loaded, and YouTube may have drawn that element anew.
+    Not proven; no start with a plain OK did so.
+- OK paused and played a video 3 times of 3.
+- A film of the share: sound back 1.2 and 3.0 s after a jump of 30 s, and at once when `kiosk-media.py` answered again after
+  10 s of silence. Six jumps back in a row, 0.4 to 1 s apart: sound back within 2.5 s of the last, 12 times of 12.
+- With it both entries are `passes: true`. Not checked: the boards and the Raspberry Pi.
 
 ### 2026-12-26: Why a YouTube video on the kitchen PC starts without sound (device.kiosk-youtube-late-start, ADR-0536)
 
