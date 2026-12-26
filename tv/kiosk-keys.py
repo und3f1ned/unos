@@ -8,8 +8,9 @@ the page still gets every key, and acts on these:
       UNOS_KIOSK_POWER=host (the kitchen PC, unos-kiosk-host.sh) Power is the host's: its logind suspends it, and the
       kiosk is as it was when the host wakes. With it too, any key or move touches /data/input (at
       most every 10 s), the last input that the host's sleep timer counts from;
-  VOL+ / VOL- / mute: the sound's level. It goes to /tmp/unos-kiosk/volume ("level muted"), which
-      kioskaudiosink follows, and is kept in /data/volume;
+  VOL+ / VOL- / mute: the sound's level, 0 to MAX_LEVEL %: above 100 it amplifies, for a film's 5.1
+      sound, quiet once mixed down to stereo (ADR-0532). It goes to /tmp/unos-kiosk/volume ("level
+      muted"), which kioskaudiosink follows, and is kept in /data/volume;
   the air mouse (a remote's mouse mode): Cog's cursor, always on the screen, goes to its corner
       after 3 s without moving, and when Cog starts.
 Messages for the screen (the level) go to /tmp/unos-kiosk/osd, which kioskext shows in the page.
@@ -30,6 +31,7 @@ KEY_ESC, KEY_HOME, KEY_MUTE, KEY_VOLUMEDOWN, KEY_VOLUMEUP, KEY_POWER, KEY_BACK, 
     1, 102, 113, 114, 115, 116, 158, 172
 HOME, BACK = {KEY_HOME, KEY_HOMEPAGE}, {KEY_ESC, KEY_BACK}
 BACK_HOLD, STEP, PARK_AFTER = 1.0, 5, 3.0
+MAX_LEVEL = 150
 POWER_IS_HOSTS = os.environ.get("UNOS_KIOSK_POWER") == "host"
 SKIP = ("spacemit pwrkey", "Headset Jack", "rk805 pwrkey", "bt-powerkey", "rk-headset")  # the boards' own
 EVENT = struct.Struct("llHHi")  # struct input_event on a 64-bit kernel
@@ -89,7 +91,7 @@ class Keys:
         try:
             with open(f"{DATA}/volume") as f:
                 level, muted = f.read().split()
-            self.level, self.muted = max(0, min(100, int(level))), muted == "1"
+            self.level, self.muted = max(0, min(MAX_LEVEL, int(level))), muted == "1"
         except (OSError, ValueError):
             pass
         self.save_volume()
@@ -134,9 +136,11 @@ class Keys:
             self.muted = not self.muted
         else:
             self.muted = False
-            self.level = max(0, min(100, self.level + (STEP if code == KEY_VOLUMEUP else -STEP)))
+            self.level = max(0, min(MAX_LEVEL, self.level + (STEP if code == KEY_VOLUMEUP else -STEP)))
         self.save_volume()
-        msg = {"text": "Без звука", "bar": 0} if self.muted else {"text": f"Громкость {self.level}%", "bar": self.level}
+        msg = {"text": "Без звука", "bar": 0}
+        if not self.muted:
+            msg = {"text": f"Громкость {self.level}%", "bar": self.level * 100 // MAX_LEVEL}
         write_atomic(f"{RUN}/osd", json.dumps(msg, ensure_ascii=False))
 
     # Cog's cursor: as far right and down as it goes, the arrow's tip on the last pixel

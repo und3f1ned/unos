@@ -6471,6 +6471,48 @@
         "ADR-0518"
       ],
       "notes": "Found on 2026-12-26: the owner's kiosk now and then could not leave a YouTube video. Checked on the kitchen PC on 2026-12-26 (PROGRESS.md Log); the boards and the Raspberry Pi are open (Open owner actions, 22)."
+    },
+    {
+      "id": "device.kiosk-mkv-subtitles",
+      "category": "device",
+      "description": "A film with many audio and subtitle tracks plays on the HDMI kiosk instead of staying at 0:00, and is not buffered on the host's disk",
+      "steps": [
+        "A Matroska film with four or more audio and subtitle tracks, whose first subtitle track starts late, starts within seconds and plays on for five minutes on the TV",
+        "While it plays, no WPEWebProcess holds a WebKit-Media file open (ls -l /proc/<pid>/fd: WebKit unlinks it as it makes it), and a jump forward and a film that goes on where it was left play on",
+        "Films that played before still play, with the .srt beside them as their subtitles, and YouTube still plays",
+        "On a BPI-W3, a BPI-F3 and a Raspberry Pi, a film of the pools plays with the next kiosk image",
+        "supervisor/tests/test_tv_kiosk.py passes: unos-kiosk.sh loads the tracer and turns WebKit's disk buffer off, and every image builds the tracer"
+      ],
+      "verified_by": [
+        "supervisor/tests/test_tv_kiosk.py"
+      ],
+      "passes": false,
+      "adr": [
+        "ADR-0531",
+        "ADR-0512",
+        "ADR-0513",
+        "ADR-0527"
+      ],
+      "notes": "Reported by the owner on 2026-12-16 for the kitchen PC (Only Lovers Left Alive, of a network share). Step 1 passed there that day with an image built by hand from the kiosk's files before ADR-0526, and no WebKit-Media file was open after 6 minutes. Steps 2 and 3 passed there on 2026-12-26 with the image built from this branch: the film, a clip with embedded subtitles and an .srt, and YouTube. Open: the boards and the Raspberry Pi (Open owner actions, 22)."
+    },
+    {
+      "id": "device.kiosk-louder",
+      "category": "device",
+      "description": "The remote turns the HDMI kiosk's sound up to 150 %, for films whose 5.1 sound is quiet once mixed down to stereo",
+      "steps": [
+        "On the kitchen PC, VOL+ goes on past 100 % to 150 %, the bar on the screen is full there, and a film gets louder on the way",
+        "100 % is as loud as before, and the level is kept over a restart of the kiosk",
+        "supervisor/tests/test_tv_kiosk.py passes: kiosk-keys.py and kioskaudiosink.c have the same highest level"
+      ],
+      "verified_by": [
+        "supervisor/tests/test_tv_kiosk.py"
+      ],
+      "passes": false,
+      "adr": [
+        "ADR-0532",
+        "ADR-0518"
+      ],
+      "notes": "Asked for by the owner on 2026-12-16. The kitchen PC has it since that day, in an image built by hand. On 2026-12-26, with the image built from this branch, the level went to 150 % with the bar full, and back, with a film paused; the loudness waits for the owner's ear."
     }
   ]
 }
