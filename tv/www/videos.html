@@ -157,7 +157,7 @@ function seek(d) {
 }
 function toggle() { if (playing?.lost) play(sel); else if (video.paused) video.play(); else video.pause(); }
 
-// A film whose file breaks off is over for WebKit, at the place where it broke off (ADR-0535). So
+// A film whose file breaks off is over for WebKit, which then stands at the film's end (ADR-0535). So
 // kiosk-media.py says how the share of the last film stands: "answers", "waiting" (the film waits with it, and
 // goes on where it stood) or "lost". When it does not answer itself, the film is not over either.
 async function share() {
@@ -170,13 +170,14 @@ function lose(film) {  // the player stays, with the film's place kept, until OK
   if (film !== playing) return;  // Back or another film, meanwhile
   film.lost = true;
   video.removeAttribute("src"); video.innerHTML = ""; video.load();
-  message(LOST, 0);
+  message(LOST, 0); osd(false);
 }
 let stood = -1;
 setInterval(async () => {  // a film that stands, with nobody having paused it: does it wait for its share?
   const film = playing, stands = film && !film.lost && !video.paused && video.currentTime === stood;
   stood = video.currentTime;
-  const waits = stands && await share() === "waiting";
+  const held = new Promise(done => setTimeout(done, 1000, "waiting"));  // an SMB call that waits holds the server
+  const waits = stands && await Promise.race([share(), held]) === "waiting";
   if (film !== playing || film?.lost) return;
   if (waits) message(WAITS, 0); else if ($("msg").textContent === WAITS) $("msg").textContent = "";
 }, 2000);
@@ -198,7 +199,7 @@ video.addEventListener("timeupdate", () => {
   $("time").textContent = fmt(video.currentTime) + " / " + fmt(video.duration);
   remember(false);
 });
-video.addEventListener("pause", () => osd(true));
+video.addEventListener("pause", () => osd(!playing?.lost));
 video.addEventListener("play", () => osd(true));
 video.addEventListener("ended", async () => {
   const film = playing;

@@ -1146,7 +1146,7 @@ def test_the_server_starts_with_or_without_the_network(monkeypatch, request, cap
 
 # Runs the page's script in a stand-in of the page that shows a folder of two films, and the steps
 # of argv[2]: a key, an event of the video, both at once, a change of the video's or the page's state, a tick of
-# the page's timer; prints what the page shows and keeps after each look.
+# the page's timer, a second that passes; prints what the page shows and keeps after each look.
 PLAYER_RUNNER = r"""
 const vm = require('node:vm');
 const [, script, stepsJson] = process.argv;
@@ -1159,12 +1159,12 @@ const element = () => {
     addEventListener(type, f) { (seen[type] ||= []).push(f); }, appendChild(e) { this.children.push(e); },
     querySelector: element, scrollIntoView() {}, removeAttribute(n) { delete this[n]; } };
 };
-const elements = {}, get = id => elements[id] ||= element(), page = element(), ticks = [];
+const elements = {}, get = id => elements[id] ||= element(), page = element(), ticks = [], timers = [];
 const store = new Map(Object.entries({ 'kiosk-path': folder, ...kept }).map(([k, v]) => [k, JSON.stringify(v)]));
 const video = Object.assign(get('video'), { currentTime: 0, duration: NaN, paused: true, textTracks: [],
   async play() { this.paused = false; }, pause() { this.paused = true; }, load() { this.currentTime = 0; this.duration = NaN; } });
 const server = { share: 'answers', asked: 0 };
-const ctx = vm.createContext({ console: { log() {} }, location: {}, setTimeout() {}, clearTimeout() {},
+const ctx = vm.createContext({ console: { log() {} }, location: {}, setTimeout: (f, ms, ...a) => timers.push([ms, () => f(...a)]), clearTimeout() {},
   setInterval: f => ticks.push(f),
   document: { getElementById: get, createElement: element, addEventListener: page.addEventListener },
   localStorage: { getItem: k => store.get(k) ?? null, setItem: (k, v) => store.set(k, v), removeItem: k => store.delete(k) },
@@ -1172,6 +1172,7 @@ const ctx = vm.createContext({ console: { log() {} }, location: {}, setTimeout()
     if (url.startsWith('/api/list')) return { ok: true, json: async () => ({ path: folder, where: [], entries: [{ name: 'a.mkv' }, { name: 'b.mkv' }] }) };
     server.asked += 1;
     if (server.share === null) throw new TypeError('Load failed');
+    if (server.share === 'held') return new Promise(() => {});
     return { ok: true, json: async () => ({ share: server.share }) };
   } });
 const settle = () => new Promise(done => setImmediate(done));
@@ -1186,7 +1187,8 @@ const settle = () => new Promise(done => setImmediate(done));
     else if (kind === 'video') Object.assign(video, value);
     else if (kind === 'share') server.share = value;
     else if (kind === 'tick') ticks.forEach(f => f());
-    else if (kind === 'look') looks.push({ film: video.src ?? null, on: get('player').names.has('on'), says: get('msg').textContent,
+    else if (kind === 'second') timers.splice(0).filter(([ms]) => ms <= 1000).forEach(([, f]) => f());
+    else if (kind === 'look') looks.push({ film: video.src ?? null, on: get('player').names.has('on'), bar: !get('osd').names.has('hide'), says: get('msg').textContent,
       paused: video.paused, asked: server.asked, places: Object.fromEntries([...store].filter(([k]) => k.startsWith('kiosk-pos:'))
         .map(([k, v]) => [k.slice(10), JSON.parse(v)])) });
     await settle();
@@ -1215,7 +1217,8 @@ def _plays(at: float, duration: float = 6000) -> list:
 
 
 def _breaks_off(at: float) -> list:
-    """WebKit at the end of what it got of a film: it takes that for the film's length."""
+    """WebKit when a film's file breaks off: the film stands at its end, its whole length on the kitchen
+    PC's TV, whatever was played."""
     return [["video", {"currentTime": at, "duration": at}], ["fire", "timeupdate"], ["video", {"paused": True}], ["fire", "ended"]]
 
 
@@ -1228,14 +1231,14 @@ def test_a_film_that_is_over_loses_its_place_and_the_next_one_starts(folder):
 
 
 @pytest.mark.parametrize("share", ["lost", None])  # None: kiosk-media.py itself does not answer
-@pytest.mark.parametrize("sign", ["ended", "error"])
+@pytest.mark.parametrize("sign", [905, 6000, "error"])  # where the film ends, for WebKit
 def test_a_film_whose_share_is_lost_keeps_its_place_and_no_other_starts(share, sign):
-    end = _breaks_off(905) if sign == "ended" else [["fire", "error"]]
-    lost, again, back = _player([*_plays(900), ["share", share], *end, ["look"], ["key", "ArrowRight"], ["key", "Enter"],
+    end = [["fire", "error"]] if sign == "error" else _breaks_off(sign)
+    lost, again, back = _player([*_plays(900), ["share", share], *end, ["fire", "pause"], ["look"], ["key", "ArrowRight"], ["key", "Enter"],
                                  ["look"], *end, ["key", "Escape"], ["look"]])
 
     assert lost["places"] == {A: 900} and lost["film"] is None and lost["on"]
-    assert "Сетевая папка не отвечает" in lost["says"] and "OK" in lost["says"]
+    assert "Сетевая папка не отвечает" in lost["says"] and "OK" in lost["says"] and not lost["bar"]
     assert again["film"].endswith("/a.mkv") and again["says"] == "" and again["places"] == {A: 900}
     assert back["places"] == {A: 900} and not back["on"]
 
@@ -1279,6 +1282,13 @@ def test_the_player_says_that_it_waits_for_the_share_until_the_film_goes_on():
 
     assert waits["says"].startswith("Сетевая папка не отвечает") and waits["film"].endswith("/a.mkv")
     assert waits["places"] == {A: 900} and goes_on["says"] == ""
+
+
+def test_the_player_says_that_it_waits_while_the_share_holds_the_server():
+    # an SMB call that waits holds kiosk-media.py, which then does not answer the page either
+    early, waits = _player([*_plays(900), ["share", "held"], ["tick"], ["tick"], ["look"], ["second"], ["look"]])
+
+    assert early["says"] == "" and waits["says"].startswith("Сетевая папка не отвечает, жду")
 
 
 def test_the_player_asks_of_the_share_only_while_a_film_of_it_stands():

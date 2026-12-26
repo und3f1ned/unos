@@ -7,7 +7,9 @@ significant step. Features and their state live in `feature-list.json`, decision
 ## Now
 
 - On 2026-12-26 (Log): a film in the kiosk outlives a network share that stops answering, `device.kiosk-share-gap` with
-  ADR-0535: it waits for up to 5 minutes and goes on where it stood. Not checked on a TV yet.
+  ADR-0535: it waits for up to 5 minutes and goes on where it stood. Checked on the kitchen PC's TV; the PC
+  keeps it with `kiosk.sh apply` from main once it is merged, the boards and the Raspberry Pi get it with their next
+  kiosk image.
 - On 2026-12-26 (Log): a film in the kiosk goes on by itself, and at once, after a jump, `device.kiosk-jump-hang` with
   ADR-0534. The kitchen PC gets it with `sudo /srv/unos-kiosk/unos/deploy/kiosk.sh apply` from main,
   the boards and the Raspberry Pi with their next kiosk image.
@@ -959,7 +961,18 @@ Open owner actions:
 - The review in a fresh context found three small gaps, each fixed with a test: Back or Page down right after a false end lost
   the film's place, a film lost after a jump to its start went back to its old place, and a jump while a NAS starts,
   whose share is there before its files, gave up at once.
-- Not checked: the player on a TV, all three steps of the entry; the boards and the Raspberry Pi.
+- Checked on the kitchen PC's TV with an image built from this branch, in Only Lovers Left Alive over Wi-Fi; a rule of the
+  PC's firewall kept the kiosk from the share's port 445:
+  - Silent for 10 s from 0.2 s after a jump: the film stood for 15 s and went on by itself where it had jumped to. From
+    0.7 s and from 2.5 s after a jump, enough had been read ahead, and the film played on without a wait.
+  - Silent for 345 s from a jump: after 5 minutes WebKit fired `ended`, with the film's whole length as its place. The player
+    said that the share does not answer and started nothing. OK, once the share was back, went on at 2318.6 s,
+    where the film had stood.
+  - The film played to its real end: its place was gone, and the next film of the folder started.
+- Found on the TV and fixed: the text that the player waits came only after 10 s, over a black picture, since an SMB call that
+  waits holds the server. No answer for 1 s now counts as waiting; the text was then there within 8 s of the jump. The
+  progress bar, at the film's end, stayed under the last text: it is hidden now, which the page's tests alone show.
+- Not checked: the boards and the Raspberry Pi.
 
 ### 2026-12-26: A film goes on at once after a jump (device.kiosk-jump-hang, ADR-0534)
 
