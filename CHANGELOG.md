@@ -651,6 +651,10 @@ manager, encrypted backup uploads, health checks, CI checks).
   a balance or a disk's removal that runs shows a pulsing dot in place of a spinner.
 
 ### Fixed
+- **A YouTube video left on pause plays and closes after the kiosk's PC slept** (ADR-0530). After the
+  wake the video stood with "Loading..." and Back did nothing until Home: the USB sound card does not
+  keep a paused stream through a suspend, and the page then waited for it forever. A pause now stops the
+  card's stream instead of pausing it in the card.
 - **The temperature API lists no stand-in readings and no unset thresholds** (ADR-0529).
   `GET /api/v1/system/temperatures` no longer lists an ACPI thermal zone that its firmware leaves at
   0 °C, and the dashboard does not fall back to one. A threshold above 200 °C is now null, such as

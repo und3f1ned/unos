@@ -16,7 +16,8 @@
 FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS native
 ARG DEBIAN_FRONTEND=noninteractive
 RUN apt-get update \
- && apt-get install -y --no-install-recommends gcc libc6-dev pkgconf libwpewebkit-2.0-dev libgstreamer1.0-dev libdrm-dev \
+ && apt-get install -y --no-install-recommends gcc libc6-dev pkgconf libwpewebkit-2.0-dev libgstreamer1.0-dev \
+      libgstreamer-plugins-base1.0-dev libdrm-dev \
  && rm -rf /var/lib/apt/lists/*
 COPY kioskext.c kioskaudiosink.c kiosk-blank.c /src/
 RUN pc=$(pkg-config --list-all | awk '/^wpe-web-process-extension-2/ {print $1; exit}') \

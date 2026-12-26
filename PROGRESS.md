@@ -6,6 +6,9 @@ significant step. Features and their state live in `feature-list.json`, decision
 
 ## Now
 
+- On 2026-12-26 (Log): a YouTube video left on pause plays and closes after the kitchen PC slept,
+  `device.kiosk-sleep-hang` with ADR-0530: a pause stops the sound card's stream. The PC runs it in an image
+  built by hand from the kiosk's files before ADR-0526; the boards get it with their next kiosk image.
 - On 2026-12-20 (Log): the temperature API lists no ACPI zone that its firmware leaves at 0 °C and no
   threshold above 200 °C, `system.temperature-stub-values` with ADR-0529, found by the thermal test of the
   owner's Qotom Q20321G9 (Atom C3558R). The web UI's list of every sensor is open: `system.temperatures-page`.
@@ -909,7 +912,8 @@ Open owner actions:
     GB on the eMMC).
 22. The kiosk from `tv/` on each host, then the steps of its entries on the display and a reboot
     check (ADR-0018): on the BPI-F3 and the BPI-W3 the host script and the image
-    (`device.hdmi-kiosk`, `device.kiosk-shares`, `device.kiosk-youtube-faults`). Done on the
+    (`device.hdmi-kiosk`, `device.kiosk-shares`, `device.kiosk-youtube-faults`,
+    `device.kiosk-sleep-hang`, the Raspberry Pi too: sound after a pause). Done on the
     kitchen PC on 2026-12-13 (Log), but for the checks its entries name as missing. For step 1
     of `device.kiosk-shares`, a UNOS board with a guest share, if the owner wants one listed:
     the BPI-F3 serves none and refuses the guest (ADR-0339).
@@ -924,6 +928,26 @@ Open owner actions:
     turning the screen off, and a reboot check.
 
 ## Log
+
+### 2026-12-26: The kiosk leaves a YouTube video after the PC slept (device.kiosk-sleep-hang, ADR-0530)
+
+- The owner reported that the kitchen PC's kiosk now and then could not leave a YouTube video. The kiosk's log of
+  those times was gone: the container is made anew, with its log, when the TV's HDMI goes and comes.
+- Ruled out on the PC: about 40 openings and closings of videos at every stage, a video whose network goes, a
+  suspend while the video plays, and a suspend on pause with Back right after the wake. Each left the video.
+- Reproduced in 2 of 2 runs with the image before: a video on pause, a suspend, a wake and OK, then Back twice. The
+  sound card ran and played 0 frames in 3 s, and the page's main thread hung. The stacks (gdb) and GStreamer's
+  source gave the cause that ADR-0530 describes.
+- Cog's "Segmentation fault" at Home is no part of it: it came at each of 3 counted presses, as Cog ends.
+- `tv/kioskaudiosink.c`: a pause is alsasink's stop. The two new tests failed on the code before.
+- On the PC, with the change in an image built by hand: after a suspend on pause the card played
+  48 kHz and Back closed the video, 2 of 2 runs; after ten quick pauses and plays without a suspend it went on
+  playing, and Back closed it.
+- `tv/Dockerfile.x86`'s build stage compiled this branch's files on the PC. The other three recipes and the boards'
+  sound are not checked.
+- Review in a fresh context: the code held. Fixed: the ADR names its tests, the ADR of the ten idle minutes and
+  the picture's skip at a pause, the pause test sees a call commented out or placed before the early return, and
+  the ledger has a step for the boards and the Raspberry Pi, open, so `passes` stays false.
 
 ### 2026-12-20: The Qotom Q20321G9 (Atom C3558R): UNOS, its sensors and the temperature API (system.temperature-stub-values, ADR-0529)
 

@@ -30,7 +30,7 @@ RUN apt-get update \
  && apt-get install -y --no-install-recommends gcc libc6-dev pkgconf libwpewebkit-2.0-dev \
  && rm -rf /var/lib/apt/lists/*
 RUN apt-get update \
- && apt-get install -y --no-install-recommends libgstreamer1.0-dev \
+ && apt-get install -y --no-install-recommends libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev \
  && rm -rf /var/lib/apt/lists/*
 RUN apt-get update \
  && apt-get install -y --no-install-recommends libdrm-dev \
