@@ -6493,7 +6493,7 @@
         "ADR-0513",
         "ADR-0527"
       ],
-      "notes": "Reported by the owner on 2026-12-16 for the kitchen PC (Only Lovers Left Alive, of a network share). Step 1 passed there that day with an image built by hand from the kiosk's files before ADR-0526, and no WebKit-Media file was open after 6 minutes; YouTube played with it on 2026-12-26. Open: a jump, a film that goes on where it was left and an .srt with this change, the boards and the Raspberry Pi, and the image built from this branch (Open owner actions, 22)."
+      "notes": "Reported by the owner on 2026-12-16 for the kitchen PC (Only Lovers Left Alive, of a network share). Step 1 passed there that day with an image built by hand from the kiosk's files before ADR-0526, and no WebKit-Media file was open after 6 minutes. Steps 2 and 3 passed there on 2026-12-26 with the image built from this branch: the film, a clip with embedded subtitles and an .srt, and YouTube. Open: the boards and the Raspberry Pi (Open owner actions, 22)."
     },
     {
       "id": "device.kiosk-louder",
@@ -6512,7 +6512,7 @@
         "ADR-0532",
         "ADR-0518"
       ],
-      "notes": "Asked for by the owner on 2026-12-16. The kitchen PC has it since that day, in an image built by hand; the steps wait for the owner's ear."
+      "notes": "Asked for by the owner on 2026-12-16. The kitchen PC has it since that day, in an image built by hand. On 2026-12-26, with the image built from this branch, the level went to 150 % with the bar full, and back, with a film paused; the loudness waits for the owner's ear."
     }
   ]
 }

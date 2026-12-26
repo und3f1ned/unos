@@ -949,10 +949,21 @@ Open owner actions:
 - Tests first: those of the loop, the tracer's name and the highest level failed on the code without them.
 - Reviews in a fresh context: two, of the tracer on 2026-12-16 and of the rest. Fixed after them: the ADR no longer says
   that a file's own subtitles were never shown, that no subtitle stream at all reaches WebKit or that the permanent
-  pause is gone for good; a ledger step that could not fail; the seeks and the 2 MB of read-ahead named; tests of
+  pause is gone for good; a ledger step that could not fail; the seeks and the read-ahead named; tests of
   the plugin's name, the recipes' COPY and the volume's bar.
-- Open: the PC slept, so no image of this branch is built yet. The tracer's code is the one compiled on
-  2026-12-16, but for its names. A jump and a film that goes on where it was left are not checked.
+- Checked on the kitchen PC's TV on 2026-12-26 with the image of `Dockerfile.x86` built from commit 6ba9b7df, run by
+  this branch's host script from a temporary unit without the sleep timer:
+  - The tracer loads under its new name: `uridecodebin`'s caps are pictures and sound, `decodebin`'s unchanged.
+  - The film starts within a second, plays, jumps forward and back, and goes on where it was left. No WebKit-Media
+    file is open. ADR-0531 has the figures of the jumps (0.7 to 5 s until the film is steady) and of the memory
+    (444 MB at the most); the ADR's first text had the read-ahead wrong, 2 MB for up to 2 % of the film.
+  - A clip made for it, with one embedded subtitle track that starts late and one early and an `.srt`, plays; the
+    menu key turns the `.srt` on, then off, and offers no embedded one. The `.srt` did not come on by itself, though
+    its `<track>` is `default`; whether it did before was not looked at.
+  - VOL+ goes to 150 %, where the bar is full, and VOL- back; with the film paused, so not by ear.
+  - YouTube plays, pauses and is left with Back.
+- The PC has its own image again, and the test's images, files and units are gone. Open: the boards, the Raspberry Pi
+  and the loudness by ear.
 
 ### 2026-12-26: The kiosk leaves a YouTube video after the PC slept (device.kiosk-sleep-hang, ADR-0530)
 

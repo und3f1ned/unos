@@ -661,7 +661,7 @@ manager, encrypted backup uploads, health checks, CI checks).
   track starts late, mostly Matroska films with four or more audio and subtitle tracks, and could leave
   a film paused for good while it buffered the whole of it on the disk. The kiosk no longer gives
   WebKit a file's own subtitle tracks, which the menu key could turn on, and streams the film from
-  memory; the `.srt` beside a video still shows.
+  memory; the menu key still turns on the `.srt` beside a video.
 - **The temperature API lists no stand-in readings and no unset thresholds** (ADR-0529).
   `GET /api/v1/system/temperatures` no longer lists an ACPI thermal zone that its firmware leaves at
   0 °C, and the dashboard does not fall back to one. A threshold above 200 °C is now null, such as
