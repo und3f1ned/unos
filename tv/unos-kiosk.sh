@@ -69,12 +69,15 @@ if awk -v RS= '/\nB: REL=[^\n]*[37bf](\n|$)/ && !/\nS: Sysfs=[^\n]*\/rc\/rc[0-9]
 python3 /usr/local/bin/kiosk-media.py --root /media --lan "${UNOS_KIOSK_LAN:-}" &
 python3 /usr/local/bin/kiosk-keys.py &
 trap 'trap - TERM INT; kill 0; exit 0' TERM INT
+# A video may start with sound however long ago the key that chose it was. WebKit's own rule wants the page
+# to load the video within 5 s of a key: on a slow network YouTube is later, and its video stood paused,
+# ready to play, until the next key. The feature counts any key pressed in the page before (ADR-0536).
 while :; do
   if [ -e /tmp/unos-kiosk/screen-off ]; then
     kiosk-blank &
   else
     cog --platform=drm --user-agent="$UA" --enable-mediasource=true --enable-encrypted-media=false \
-      --media-playback-requires-user-gesture=false --enable-webgl=true \
+      --features=MediaUserGestureInheritsFromDocument --enable-webgl=true \
       --enable-write-console-messages-to-stdout=true --web-extensions-dir=/usr/local/lib/unos-kiosk/ext \
       --webprocess-failure=exit "$MENU" &
   fi

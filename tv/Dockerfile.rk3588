@@ -95,6 +95,9 @@ RUN apt-get update \
 COPY --from=rockchip /opt/rk/lib /opt/rk/lib
 COPY --from=rockchip /opt/mali /opt/mali
 COPY --from=cog /src/cog/build/platform/drm/libcogplatform-drm.so /usr/lib/aarch64-linux-gnu/cog/modules/
+# unos-kiosk.sh starts Cog with this feature of WebKit, and Cog exits at once with one that WebKit does not
+# know: the build fails then, not the screen (ADR-0536).
+RUN cog --features=help | grep -q MediaUserGestureInheritsFromDocument
 RUN rm -rf /opt/rk/lib/pkgconfig \
  && mkdir -p /etc/unos-kiosk && printf 'rockchip,rk3588-armsom-w3 rockchip,rk3588' > /etc/unos-kiosk/soc-compatible
 

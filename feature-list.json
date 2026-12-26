@@ -6555,7 +6555,7 @@
         "ADR-0534",
         "ADR-0531"
       ],
-      "notes": "Found on 2026-12-26 on the kitchen PC with the image of main 9845edcd: 6 of 24 jumps in a 1080p film left it paused, one watched for 42 s with the network idle; OK twice, or another jump, freed it. The cause was traced there (ADR-0534). Steps 1 to 4 passed there on 2026-12-26 with an image built from this branch; of step 5, YouTube played and jumped, and its pause was not checked cleanly: about half of the starts of a video had no sound for up to a minute, with the image of main too (PROGRESS.md, Log). Open: step 5, once the PC runs the image of main with this change; the boards and the Raspberry Pi with their next kiosk image, unchecked."
+      "notes": "Found on 2026-12-26 on the kitchen PC with the image of main 9845edcd: 6 of 24 jumps in a 1080p film left it paused, one watched for 42 s with the network idle; OK twice, or another jump, freed it. The cause was traced there (ADR-0534). Steps 1 to 4 passed there on 2026-12-26 with an image built from this branch; of step 5, YouTube played and jumped, and its pause was checked later that day with an image of device.kiosk-youtube-late-start, which has this change: OK paused and played a video 3 times of 3. Open: the PC's own image, with the next kiosk.sh apply from main; the boards and the Raspberry Pi with their next kiosk image, unchecked."
     },
     {
       "id": "device.kiosk-share-gap",
@@ -6575,6 +6575,26 @@
         "ADR-0512"
       ],
       "notes": "Found on 2026-12-26 on the kitchen PC, with the image of main and with that of device.kiosk-jump-hang: with kiosk-media.py stopped for 14 s, its next read of the share failed (SMB_TIMEOUT_MS, 5 s), it broke the file off, and WebKit took that for the film's end: the page removed the film's place and left the player. Fixed on 2026-12-26 with ADR-0535: the server waits for the share and the page asks why a film ended. The server was checked in the PC's container against the real share, silent for 10 s and gone for 6 s. The three steps passed on the kitchen PC's TV that day with an image built from this branch. The boards and the Raspberry Pi, with their next kiosk image, are unchecked."
+    },
+    {
+      "id": "device.kiosk-youtube-late-start",
+      "category": "device",
+      "description": "A YouTube video in the HDMI kiosk starts by itself however slowly it loads, instead of standing paused and silent until a key is pressed",
+      "steps": [
+        "On the kitchen PC's TV, a video whose loading holds its start back for more than 10 s after OK starts with sound by itself, with no other key pressed",
+        "The same start without Cog's feature stands paused, ready to play",
+        "Videos start, pause and go on by the remote's OK as before",
+        "supervisor/tests/test_tv_kiosk.py passes: unos-kiosk.sh starts Cog with the feature"
+      ],
+      "verified_by": [
+        "supervisor/tests/test_tv_kiosk.py"
+      ],
+      "passes": false,
+      "adr": [
+        "ADR-0536",
+        "ADR-0510"
+      ],
+      "notes": "Found on 2026-12-26 on the kitchen PC, with the image of main 9845edcd: about half of the starts of a YouTube video had no sound for up to a minute. Two causes (ADR-0536): new TCP connections took 2 to 12 s, which is the network's and stays, and WebKit paused a video that YouTube began to load more than 5 s after OK. All four steps passed there on 2026-12-26, with OK handed to the page 7 s late: 4 starts of 4 paused without the feature, none of 4 with an image built from this branch. Open: the PC's own image, with the next kiosk.sh apply from main; the boards and the Raspberry Pi with their next kiosk image, unchecked."
     }
   ]
 }

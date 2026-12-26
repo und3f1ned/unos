@@ -66,6 +66,9 @@ RUN apt-get update \
       libdrm-tests kmscube mesa-utils-bin procps python3 python3-smbc \
  && rm -rf /var/lib/apt/lists/*
 COPY --from=cog /src/cog/build/platform/drm/libcogplatform-drm.so /usr/lib/x86_64-linux-gnu/cog/modules/
+# unos-kiosk.sh starts Cog with this feature of WebKit, and Cog exits at once with one that WebKit does not
+# know: the build fails then, not the screen (ADR-0536).
+RUN cog --features=help | grep -q MediaUserGestureInheritsFromDocument
 
 # The va decoders at the top rank, the software ones below them, and no AV1 decoder (above).
 # Intel's media driver, but i965 for a GPU before Skylake, which unos-kiosk.sh picks (ADR-0525).
