@@ -1,0 +1,140 @@
+diff --git a/platform/drm/cog-drm-gles-renderer.c b/platform/drm/cog-drm-gles-renderer.c
+index 8b86bc3..b210af7 100644
+--- a/platform/drm/cog-drm-gles-renderer.c
++++ b/platform/drm/cog-drm-gles-renderer.c
+@@ -28,9 +28,12 @@ typedef struct {
+     struct gbm_device  *gbm_device;
+     struct gbm_surface *gbm_surface;
+     struct gbm_bo      *current_bo;
+-    struct gbm_bo      *next_bo;
++    struct gbm_bo      *next_bo; /* until its page flip's event, or NULL */
+     uint32_t            gbm_format;
+ 
++    struct wpe_fdo_egl_exported_image *waiting_image; /* a frame that came during a page flip, or NULL */
++    unsigned                           retry_source;
++
+     /*
+      * Logical view size without transformations applied, which is needed to
+      * change the transformed size (i.e. rotated) of the view after the view
+@@ -65,11 +68,61 @@ typedef struct {
+     } connector_props, crtc_props, plane_props;
+ } CogDrmGlesRenderer;
+ 
++static gboolean
++cog_drm_gles_renderer_retry(void *data)
++{
++    CogDrmGlesRenderer *self = data;
++
++    self->retry_source = 0;
++    wpe_view_backend_exportable_fdo_dispatch_frame_complete(self->exportable);
++    return G_SOURCE_REMOVE;
++}
++
++/* No event will come for this frame, and WebKit draws no other before it is told that this one is done. */
++static void
++cog_drm_gles_renderer_retry_later(CogDrmGlesRenderer *self)
++{
++    if (!self->retry_source)
++        self->retry_source = g_timeout_add_seconds(1, cog_drm_gles_renderer_retry, self);
++}
++
++/* For a frame that is not on the screen, and will not be. */
++static void
++cog_drm_gles_renderer_drop_frame(CogDrmGlesRenderer *self, struct gbm_bo *bo, uint32_t fb_id)
++{
++    if (fb_id)
++        drmModeRmFB(gbm_device_get_fd(self->gbm_device), fb_id);
++    gbm_surface_release_buffer(self->gbm_surface, bo);
++    self->mode_set = false;
++    cog_drm_gles_renderer_retry_later(self);
++}
++
++static void
++cog_drm_gles_renderer_next_bo_is_shown(CogDrmGlesRenderer *self)
++{
++    if (self->current_bo) {
++        uint32_t fb_id = GPOINTER_TO_INT(gbm_bo_get_user_data(self->current_bo));
++        drmModeRmFB(gbm_device_get_fd(self->gbm_device), fb_id);
++        gbm_surface_release_buffer(self->gbm_surface, self->current_bo);
++    }
++    self->current_bo = g_steal_pointer(&self->next_bo);
++}
++
+ static void
+ cog_drm_gles_renderer_handle_egl_image(void *data, struct wpe_fdo_egl_exported_image *image)
+ {
+     CogDrmGlesRenderer *self = data;
+ 
++    /* WPEBackend-fdo asks for a frame out of turn when the surface of another page goes. While a page flip
++     * is in flight, the frame waits for its event: in next_bo it would take the place of the buffer that
++     * is going on the screen, and the next event would remove the frame buffer on the screen. */
++    if (self->next_bo) {
++        if (self->waiting_image)
++            wpe_view_backend_exportable_fdo_egl_dispatch_release_exported_image(self->exportable, self->waiting_image);
++        self->waiting_image = image;
++        return;
++    }
++
+     if (!eglMakeCurrent(self->egl_display, self->egl_surface, self->egl_surface, self->egl_context)) {
+         g_critical("%s: Cannot activate EGL context for rendering (%#04x)", __func__, eglGetError());
+         return;
+@@ -125,15 +178,17 @@ cog_drm_gles_renderer_handle_egl_image(void *data, struct wpe_fdo_egl_exported_i
+     }
+     if (ret) {
+         g_warning("%s: Cannot create framebuffer (%s)", __func__, g_strerror(errno));
+-        gbm_surface_release_buffer(self->gbm_surface, bo);
++        cog_drm_gles_renderer_drop_frame(self, bo, 0);
+         return;
+     }
+     gbm_bo_set_user_data(bo, GINT_TO_POINTER(fb_id), NULL);
+ 
+-    if (G_UNLIKELY(!self->mode_set)) {
++    const bool set_mode = !self->mode_set;
++    if (G_UNLIKELY(set_mode)) {
+         int ret = drmModeSetCrtc(drm_fd, self->crtc_id, fb_id, 0, 0, &self->connector_id, 1, &self->mode);
+         if (ret) {
+             g_warning("%s: Cannot set mode (%s)", __func__, g_strerror(errno));
++            cog_drm_gles_renderer_drop_frame(self, bo, fb_id);
+             return;
+         }
+         self->mode_set = true;
+@@ -143,6 +198,13 @@ cog_drm_gles_renderer_handle_egl_image(void *data, struct wpe_fdo_egl_exported_i
+ 
+     if (drmModePageFlip(drm_fd, self->crtc_id, fb_id, DRM_MODE_PAGE_FLIP_EVENT, self)) {
+         g_warning("%s: Cannot schedule page flip (%s)", __func__, g_strerror(errno));
++        if (set_mode) { /* with this frame, which is on the screen since */
++            cog_drm_gles_renderer_next_bo_is_shown(self);
++            cog_drm_gles_renderer_retry_later(self);
++        } else {
++            self->next_bo = NULL;
++            cog_drm_gles_renderer_drop_frame(self, bo, fb_id);
++        }
+         return;
+     }
+ }
+@@ -152,12 +214,12 @@ cog_drm_gles_renderer_handle_page_flip(int fd, unsigned frame, unsigned sec, uns
+ {
+     CogDrmGlesRenderer *self = data;
+ 
+-    if (self->current_bo) {
+-        uint32_t fb_id = GPOINTER_TO_INT(gbm_bo_get_user_data(self->current_bo));
+-        drmModeRmFB(gbm_device_get_fd(self->gbm_device), fb_id);
+-        gbm_surface_release_buffer(self->gbm_surface, self->current_bo);
++    cog_drm_gles_renderer_next_bo_is_shown(self);
++
++    if (self->waiting_image) {
++        cog_drm_gles_renderer_handle_egl_image(self, g_steal_pointer(&self->waiting_image));
++        return;
+     }
+-    self->current_bo = g_steal_pointer(&self->next_bo);
+ 
+     wpe_view_backend_exportable_fdo_dispatch_frame_complete(self->exportable);
+ }
+@@ -317,6 +379,7 @@ cog_drm_gles_renderer_destroy(CogDrmRenderer *renderer)
+     CogDrmGlesRenderer *self = wl_container_of(renderer, self, base);
+ 
+     g_clear_handle_id(&self->drm_fd_source, g_source_remove);
++    g_clear_handle_id(&self->retry_source, g_source_remove);
+ 
+     if (self->egl_surface != EGL_NO_SURFACE) {
+         eglDestroySurface(self->egl_display, self->egl_surface);

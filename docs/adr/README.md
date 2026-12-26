@@ -572,6 +572,7 @@ and this index, and `make check-fast` runs it.
 | [0523](0523-on-a-raspberry-pi-the-kiosks-hdmi-port-stays-connected-and-its-hot-plug-is-ignored.md) | On a Raspberry Pi, the kiosk's HDMI port stays connected and its hot plug is ignored | accepted | 2026-12-19 |
 | [0525](0525-on-an-intel-gpu-before-skylake-the-kiosk-draws-with-cogs-gles-renderer-in-8-bit-colour-at-1080p-and-decodes-h264-on-i965.md) | On an Intel GPU before Skylake, the kiosk draws with Cog's GLES renderer in 8-bit colour at 1080p and decodes H.264 on i965 | accepted | 2026-12-19 |
 | [0526](0526-the-hdmi-kiosk-is-named-unos-kiosk-in-the-code-and-on-the-hosts.md) | The HDMI kiosk is named unos-kiosk in the code and on the hosts | accepted | 2026-12-20 |
+| [0530](0530-a-frame-that-comes-during-a-page-flip-waits-in-cogs-gles-renderer.md) | A frame that comes during a page flip waits in Cog's GLES renderer | accepted | 2026-12-26 |
 
 ## Testing
 
