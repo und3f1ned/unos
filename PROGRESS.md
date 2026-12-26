@@ -6,16 +6,23 @@ significant step. Features and their state live in `feature-list.json`, decision
 
 ## Now
 
+- On 2026-12-26 (Log): a film in the kiosk goes on by itself, and at once, after a jump, `device.kiosk-jump-hang` with
+  ADR-0534. The kitchen PC gets it with `sudo /srv/unos-kiosk/unos/deploy/kiosk.sh apply` from main once it is
+  merged, the boards and the Raspberry Pi with their next kiosk image. Found on the way and open,
+  `device.kiosk-share-gap`: a share that stops answering for more than 5 s ends the film as if it were over.
+  Also open: on the kitchen PC about half of the starts of a YouTube video had no sound for up to a minute, before
+  this change too; the cause is not known.
+- On 2026-12-26 (Log): the kitchen PC runs the kiosk of main 9845edcd under the names of ADR-0526, with a reboot
+  check.
 - On 2026-12-26 (Log): YouTube on the Raspberry Pi 400 no longer goes black for good in the middle of a video,
   `device.kiosk-pi400-black` with ADR-0533: a frame that comes during a page flip waits in Cog's GLES renderer.
   The Pi runs it as a layer on its `k1/cog` image; the W3 and the N3160 get it with their next image.
 - On 2026-12-26 (Log): films with many tracks play in the kiosk and are not buffered on the disk,
   `device.kiosk-mkv-subtitles` with ADR-0531, and the remote's volume goes up to 150 %, `device.kiosk-louder`
-  with ADR-0532. The kitchen PC has both since 2026-12-16 in an image built by hand, so it must not take a
-  release without them: its films would stop again.
+  with ADR-0532.
 - On 2026-12-26 (Log): a YouTube video left on pause plays and closes after the kitchen PC slept,
-  `device.kiosk-sleep-hang` with ADR-0530: a pause stops the sound card's stream. The PC runs it in an image
-  built by hand from the kiosk's files before ADR-0526; the boards get it with their next kiosk image.
+  `device.kiosk-sleep-hang` with ADR-0530: a pause stops the sound card's stream. The boards get it with their
+  next kiosk image.
 - On 2026-12-20 (Log): the temperature API lists no ACPI zone that its firmware leaves at 0 °C and no
   threshold above 200 °C, `system.temperature-stub-values` with ADR-0529, found by the thermal test of the
   owner's Qotom Q20321G9 (Atom C3558R). The web UI's list of every sensor is open: `system.temperatures-page`.
@@ -25,7 +32,8 @@ significant step. Features and their state live in `feature-list.json`, decision
   installs it, a release publishes its images but the K1's, its data is in `/var/lib/unos/kiosk`. The pull
   is checked at the first release that has the job `kiosk`.
 - On 2026-12-20 (Log): the HDMI kiosk is named `unos-kiosk`, `device.kiosk-rename` with ADR-0526. The
-  N3160 runs it; the W3, the F3, the kitchen PC and the Pi 400 still run `k1-tv` until they are moved by hand.
+  N3160 and, since 2026-12-26, the kitchen PC run it; the W3, the F3 and the Pi 400 still run `k1-tv` until they
+  are moved by hand.
 - On 2026-12-20 (Log): the HDMI kiosk shows and plays on a PC with an Intel GPU before Skylake,
   `device.kiosk-old-intel` with ADR-0525, checked on the owner's spare Celeron N3160 board.
 - On 2026-12-19 (Log): `install.sh` installs the driver of a Coral Edge TPU on PCIe where it finds one
@@ -927,15 +935,58 @@ Open owner actions:
     the BPI-F3 serves none and refuses the guest (ADR-0339).
     From the release with ADR-0520 on, one command replaces the build and the installation by hand: on
     each board, once after the update to it, `sudo /opt/unos/deploy/kiosk.sh apply` (later updates do it);
-    on the kitchen PC `sudo git clone https://github.com/und3f1ned/unos.git /srv/k1-tv/unos` once, then
-    `sudo /srv/k1-tv/unos/deploy/kiosk.sh update` after each release. The Raspberry Pi 400
+    on the kitchen PC, moved to the names of ADR-0526 on 2026-12-26,
+    `sudo /srv/unos-kiosk/unos/deploy/kiosk.sh update` after each release. The Raspberry Pi 400
     (`device.kiosk-pi400`, ADR-0521) runs the kiosk of 2026-12-18, with the host script of
     `device.kiosk-pi400-hotplug` (ADR-0523), and is updated as the kitchen PC is
-    (`/srv/k1-tv/unos` is not cloned there yet). With the release that has it, on both boards and the
-    PC: tty63 in front with its keyboard off while the kiosk shows, on the boards a CEC or IR Power
-    turning the screen off, and a reboot check.
+    (`/srv/k1-tv/unos` is not cloned there yet). With the release that has it, on both boards:
+    tty63 in front with its keyboard off while the kiosk shows, a CEC or IR Power turning the screen off,
+    and a reboot check. On the PC tty63 is in front after its reboot; that its keyboard is off was not tried.
 
 ## Log
+
+### 2026-12-26: A film goes on at once after a jump (device.kiosk-jump-hang, ADR-0534)
+
+- The cause, traced on the kitchen PC with the image of main, 10 jumps, 3 of them stuck: after a jump `playbin`'s queue of
+  2 MB runs empty again and again, WebKit paused and played the film for it 3 to 29 times a jump, and when the
+  pipeline's state was looked at while such a pause was being made, it forgot that it was waiting for the queue.
+- The first form of the fix, a queue that reports nothing at all, had no hang in 52 jumps, but with the film's loading
+  stopped the film's time went on without a picture, and what it covered was lost. The second one silences the queue only
+  from a jump until it has been full once. The review in a fresh context found that a film below 6.7 Mbit/s never
+  filled it by the queue's own estimate: seen on the TV with a clip of 3 Mbit/s, and fixed.
+- Checked there with the final code, the kiosk on an image built from this branch: 50 jumps of 50 in Heart of a Dog,
+  sound back 0.4 s after the key (two more key presses came after the film's real end, at the credits); 8 of 8 in
+  Only Lovers Left Alive, within 1.8 s; WebKit's loading stopped for 14 s after a jump, 5 times: the film waited each time
+  and lost nothing, and so did the clip, stopped for 28 s; OK pauses, also right after a jump, in a freshly opened film
+  too (4 of 4), a paused film stays paused after a jump, Back and OK goes on 10 times of 10. The web process had
+  367 MB at the most. The PC then got its own image back.
+- YouTube, one video that goes on where it was left, started again and again: with the image of this branch it played and
+  jumped in 3 starts of 6, with the image of main in 4 of 9; in the others no sound came for as long as it was watched,
+  25 to 60 s, and the sound card stood closed or, 3 times with this branch and 2 with main, prepared. So it is no fault
+  of this change, which leaves `playbin3` alone. Its cause is not known: the network, or a seek that does not end, as on
+  the Pi (ADR-0522). OK stopped the sound at the second press, with both images; that OK then plays it on was not
+  checked, so step 5 of `device.kiosk-jump-hang` stays open until the PC runs the image of main with this change.
+- Not fixed here, `device.kiosk-share-gap`: with `kiosk-media.py` stopped for 14 s, so that its read of the share failed
+  after 5 s, the film ended as if it were over, with the image of main too.
+- Not checked: the boards and the Raspberry Pi, a network slower than the film.
+
+### 2026-12-26: The kitchen PC moves to unos-kiosk, and a jump that leaves a film paused for good (device.kiosk-jump-hang, ADR-0526, ADR-0531)
+
+- After the pull requests 163, 164 and 165 were merged, the kitchen PC moved to the names of ADR-0526 by its steps, at
+  the owner's word. `kiosk.sh apply` built the image of main 9845edcd while the old kiosk ran, with the new service stopped;
+  then the data, the settings and the files of `tv/pc/` moved. YouTube's sign-in and the volume stayed.
+- Differences from ADR-0526's steps: `k1/cog:latest` and the old files (`/srv/unos-kiosk/old-names.tar`) stay there
+  for a way back. The old cache folder in the data, unused since ADR-0527, is gone, and the data folder has mode
+  0700, which the host script gives only a folder that it makes.
+- Checked there: a reboot (the kiosk, the watchdog, the kernel's settings, Power to logind, tty63 in front); the sleep
+  timer, set to 70 s for the test, with a wake by the RTC and the same container after it; a film of a network share
+  that starts, and goes on where it was left; the `.srt` with the menu key (again not by itself); VOL+ and VOL-;
+  YouTube, which plays, pauses and closes, and the menu with Back held for 1.5 s in 4 tries of 4, within 5 s.
+- Found: after 6 of 24 jumps in a 1080p film (Heart of a Dog, over Wi-Fi) the sound did not come back while it was
+  watched, 5 to 42 s. The longest stood at its place with the sound card's stream prepared and the network idle: a pause for good,
+  not a slow buffer. OK twice freed it, and so did the next jump. It is the pause that ADR-0531 names as possible
+  and had not met in 38 jumps of another film (the entry above has its cause).
+- Not checked: a wake by the remote after the move, a reboot at 04:00 for an update, the loudness by ear.
 
 ### 2026-12-26: YouTube on the Raspberry Pi goes black with the sound going on (device.kiosk-pi400-black, ADR-0533)
 

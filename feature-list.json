@@ -6515,7 +6515,7 @@
         "ADR-0513",
         "ADR-0527"
       ],
-      "notes": "Reported by the owner on 2026-12-16 for the kitchen PC (Only Lovers Left Alive, of a network share). Step 1 passed there that day with an image built by hand from the kiosk's files before ADR-0526, and no WebKit-Media file was open after 6 minutes. Steps 2 and 3 passed there on 2026-12-26 with the image built from this branch: the film, a clip with embedded subtitles and an .srt, and YouTube. Open: the boards and the Raspberry Pi (Open owner actions, 22)."
+      "notes": "Reported by the owner on 2026-12-16 for the kitchen PC (Only Lovers Left Alive, of a network share). Step 1 passed there that day with an image built by hand from the kiosk's files before ADR-0526, and no WebKit-Media file was open after 6 minutes. Steps 2 and 3 passed there on 2026-12-26 with the image built from this branch: the film, a clip with embedded subtitles and an .srt, and YouTube. On 2026-12-26, with the image of main, 6 of 24 jumps in another film left it paused, so step 2 does not pass until device.kiosk-jump-hang does. Open: the boards and the Raspberry Pi (Open owner actions, 22)."
     },
     {
       "id": "device.kiosk-louder",
@@ -6535,6 +6535,45 @@
         "ADR-0518"
       ],
       "notes": "Asked for by the owner on 2026-12-16. The kitchen PC has it since that day, in an image built by hand. On 2026-12-26, with the image built from this branch, the level went to 150 % with the bar full, and back, with a film paused; the loudness waits for the owner's ear."
+    },
+    {
+      "id": "device.kiosk-jump-hang",
+      "category": "device",
+      "description": "A film in the HDMI kiosk goes on by itself after a jump, instead of now and then staying paused until a key is pressed",
+      "steps": [
+        "On the kitchen PC's TV, 50 jumps of 10 s, 30 s and three times a minute in a film of a network share: after each the sound runs again within 10 s, with no key pressed",
+        "The film goes on where it was left after Back and OK, 10 times of 10",
+        "When the film's loading stops for 14 s right after a jump, the film waits and then goes on from where it stood, 5 times of 5",
+        "Pause and play by the remote's OK still work, also right after a jump, and a paused film stays paused",
+        "YouTube still plays, pauses and jumps"
+      ],
+      "verified_by": [
+        "supervisor/tests/test_tv_kiosk.py"
+      ],
+      "passes": false,
+      "adr": [
+        "ADR-0534",
+        "ADR-0531"
+      ],
+      "notes": "Found on 2026-12-26 on the kitchen PC with the image of main 9845edcd: 6 of 24 jumps in a 1080p film left it paused, one watched for 42 s with the network idle; OK twice, or another jump, freed it. The cause was traced there (ADR-0534). Steps 1 to 4 passed there on 2026-12-26 with an image built from this branch; of step 5, YouTube played and jumped, and its pause was not checked cleanly: about half of the starts of a video had no sound for up to a minute, with the image of main too (PROGRESS.md, Log). Open: step 5, once the PC runs the image of main with this change; the boards and the Raspberry Pi with their next kiosk image, unchecked."
+    },
+    {
+      "id": "device.kiosk-share-gap",
+      "category": "device",
+      "description": "A film of a network share in the HDMI kiosk outlives a share that stops answering for more than 5 s, instead of ending as if it were over",
+      "steps": [
+        "On the kitchen PC's TV, the share stops answering for 10 s while a film of it plays with little read ahead: the film waits and goes on from where it stood",
+        "When the share does not come back, the player says so, keeps the film's place and starts no other video",
+        "A film that is really over still loses its place, and the next video of the folder starts"
+      ],
+      "verified_by": [
+        "supervisor/tests/test_tv_kiosk.py"
+      ],
+      "passes": false,
+      "adr": [
+        "ADR-0512"
+      ],
+      "notes": "Found on 2026-12-26 on the kitchen PC, with the image of main and with that of device.kiosk-jump-hang: with kiosk-media.py stopped for 14 s, its next read of the share failed (SMB_TIMEOUT_MS, 5 s), it broke the file off, and WebKit took that for the film's end: the page removed the film's place and left the player."
     }
   ]
 }

@@ -53,8 +53,10 @@ done
 python3 /usr/local/bin/remote-keys.py --apply "${REMOTE:-Remote}" || echo "unos-kiosk: no remote remapped" >&2
 export XDG_DATA_HOME=/data/share XDG_CACHE_HOME=/cache
 # kiosksubs.c's tracer keeps a file's own subtitle streams from WebKit, which joins them in a concat
-# element: a film whose first one starts late would never start. And WebKit streams a film from memory
-# instead of buffering all of it in a file on the disk, where a film stayed paused for good (ADR-0531).
+# element: a film whose first one starts late would never start; and it keeps the level of playbin's empty
+# buffer after a jump from WebKit, which now and then left the film standing (ADR-0534). And WebKit streams
+# a film from memory instead of buffering all of it in a file on the disk, where a film stayed paused for
+# good (ADR-0531).
 export GST_TRACERS=kiosksubs WPE_SHELL_DISABLE_MEDIA_DISK_CACHE=1
 mkdir -p "$XDG_DATA_HOME" "$XDG_CACHE_HOME" /tmp/unos-kiosk
 rm -f /tmp/unos-kiosk/screen-off
