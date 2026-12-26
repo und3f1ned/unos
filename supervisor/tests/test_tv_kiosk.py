@@ -31,7 +31,8 @@
   it in every image's build.
 - kiosksubs.c is read as text: its tracer narrows the caps of uridecodebin alone to pictures and
   sound; unos-kiosk.sh loads it by the name it registers and turns WebKit's disk buffer of a film off,
-  and every recipe builds the tracer into GST_PLUGIN_PATH (ADR-0531).
+  and every recipe builds the tracer into GST_PLUGIN_PATH (ADR-0531). Its hooks on a
+  film's buffer (ADR-0534) run here, compiled with a stand-in of GStreamer's calls.
 - The remote's highest level is the same in kiosk-keys.py and kioskaudiosink.c (ADR-0532).
 - yt-keys.js's answers to YouTube's capability queries, HDR's refused, run with node, in a stand-in
   of the page's window: without node the tests skip. So does yt-seek.js, the Raspberry Pi's seek
@@ -2007,10 +2008,180 @@ def test_the_tracer_hides_the_subtitle_streams_of_uridecodebin_alone():
     # playbin's uridecodebin, for a file: decodebin exposes the streams whose caps are uridecodebin's
     # caps, by default text and subpictures too. uridecodebin3 (playbin3, YouTube's MSE) is left as it is.
     source = re.sub(r"/\*.*?\*/", "", (TV / "kiosksubs.c").read_text(), flags=re.DOTALL)
-    assert re.findall(r'gst_tracing_register_hook \([^,]+, "([^"]+)"', source) == ["element-new"]
-    assert re.findall(r'g_strcmp0 \(GST_OBJECT_NAME \(factory\), "([^"]+)"\)', source) == ["uridecodebin"]
+    hook = source[source.index("\nelement_new ("):source.index("\nqueue_fed (")]
+    assert '"element-new", G_CALLBACK (element_new)' in source
+    assert hook.index('if (!made_by (element, "uridecodebin"))\n        return;') < hook.index("gst_caps_from_string")
     assert re.findall(r'gst_caps_from_string \("([^"]+)"\)', source) == ["video/x-raw(ANY); audio/x-raw(ANY)"]
-    assert re.findall(r'g_object_set \(element, "([^"]+)"', source) == ["caps"]
+    assert re.findall(r'g_object_set \(element, "([^"]+)"', hook) == ["caps"]
+
+
+@pytest.fixture(scope="module")
+def tracer(tmp_path_factory):
+    """Runs what happens to a film's player through kiosksubs.c's hooks, compiled with a stand-in of
+    GStreamer's few calls, and returns what WebKit hears: the levels, and "done" after a preroll."""
+    compiler = shutil.which("cc")
+    if not compiler:
+        pytest.skip("no C compiler")
+    here = tmp_path_factory.mktemp("kiosksubs")
+    (here / "gst").mkdir()
+    (here / "gst" / "gst.h").write_text(GST_STAND_IN)
+    (here / "main.c").write_text((TV / "kiosksubs.c").read_text() + GST_STAND_IN_MAIN)
+    subprocess.run([compiler, f"-I{here}", "-o", here / "main", here / "main.c"], check=True, capture_output=True, text=True)
+
+    def run(*steps, player="playbin", decoder="uridecodebin", queue="queue2"):
+        out = subprocess.run([here / "main", player, decoder, queue, *map(str, steps)], check=True,
+                             capture_output=True, text=True, timeout=20).stdout.split()
+        return [int(word) if word.isdigit() else word for word in out]
+    run.estimates = lambda: subprocess.run([here / "main", "playbin", "uridecodebin", "queue2", "estimates"], check=False,
+                                           capture_output=True, timeout=20).returncode
+    return run
+
+
+# playbin's queue holds 2 MB. A number is how full it is, in percent, when the next data comes; "flush"
+# a jump's flush, and "done" the end of a preroll: the picture and the sound are there. The first 100 is
+# the queue's own: it says so when its reports go off while it is low, as an empty one is.
+def test_a_films_empty_queue_after_a_jump_pauses_nothing_until_it_has_been_full(tracer):
+    # WebKit pauses at a level below 20 % and plays from 80 % on. After a jump the queue is empty again
+    # and again until the decoder has its share: tens of pauses, and one of them could last (ADR-0534).
+    assert tracer(0, 30, 0, 5, 60, 0) == [100]
+    assert tracer("done", 0, 40, 0) == [100, 100, "done"]
+    # Full once, it reports: the network that stops pauses the film, and full again plays it.
+    assert tracer("done", 0, 50, 90) == [100, 100, "done", 90]
+    assert tracer("done", 0, 90, 100, 0, 100) == [100, 100, "done", 90, 100, 0, 100]
+    # The next jump silences it again.
+    assert tracer("done", 100, "flush", 0, 50, 0, "done", 0, 40) == [100, 100, "done", 100, 100, "done"]
+
+
+def test_a_films_queue_is_full_at_its_bytes_alone(tracer):
+    # queue2 also counts as full at 2 s of the film by its own estimate, 0.75 MB at 3 Mbit/s: it would
+    # never come to 80 % of its 2 MB, and the network that stops would pause no such film (ADR-0534).
+    assert tracer.estimates() == 0
+
+
+def test_a_film_that_waited_for_the_network_is_played_again(tracer):
+    # WebKit forgets that it waits while the pause for the network is still being made: once that is
+    # done it hears 0 % again, and the full queue after it, or before it, plays the film.
+    assert tracer("done", 100, 0, "done", 100) == [100, 100, "done", 100, 0, 0, "done", 100]
+    assert tracer("done", 100, 0, 100, "done") == [100, 100, "done", 100, 0, 100, 0, 100, "done"]
+    # Only once: a preroll after that, such as a jump's, tells the full buffer alone.
+    assert tracer("done", 100, 0, 100, "done", "done")[-3:] == ["done", 100, "done"]
+    # A level at which WebKit did not wait asks for no 0 %.
+    assert tracer("done", 100, 40, 100, "done") == [100, 100, "done", 100, 40, 100, 100, "done"]
+    # A jump while the film waits: the queue says 100 % as its reports go off, and playbin at the preroll.
+    assert tracer("done", 100, 0, "flush", 0, "done") == [100, 100, "done", 100, 0, 100, 0, 100, "done"]
+
+
+def test_only_the_player_of_a_file_is_told_of_its_buffer(tracer):
+    # YouTube's MSE plays in playbin3, with uridecodebin3; other bins' queues keep their reports.
+    assert tracer("done", 0, 100, player="playbin3", decoder="uridecodebin3") == ["done", 0, 100]
+    assert tracer(0, 100, decoder="playsink") == [0, 100]
+    assert tracer(0, 100, queue="downloadbuffer") == [0, 100]
+
+
+# What kiosksubs.c calls of GStreamer and GLib, enough to run its hooks: a player with a bin and a queue
+# in it, which reports its level as queue2 does, and what the player's bus gets, printed.
+GST_STAND_IN = r"""
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#define FALSE 0
+#define TRUE 1
+typedef int gboolean, gint, GQuark; typedef unsigned guint; typedef void *gpointer; typedef unsigned long long GstClockTime;
+typedef struct { int x; } GstTracer, GstCaps, GstPlugin, GstTracerClass;
+typedef struct { const char *name; } GstElementFactory;
+typedef struct { GstElementFactory factory; void *qdata; gboolean reports, low, estimates; int bytes; } GstElement;
+typedef GstElement GstBin, GObject;
+typedef enum { GST_MESSAGE_BUFFERING, GST_MESSAGE_ASYNC_DONE } GstMessageType;
+typedef struct { GstMessageType type; GstElement *src; int level; } GstMessage;
+typedef struct { int x; } GstPad;
+typedef struct { int type; } GstPadProbeInfo;
+typedef enum { GST_PAD_PROBE_OK } GstPadProbeReturn;
+enum { GST_PAD_PROBE_TYPE_BUFFER = 1, GST_PAD_PROBE_TYPE_BUFFER_LIST = 2, GST_PAD_PROBE_TYPE_EVENT_FLUSH = 4 };
+#define G_DEFINE_TYPE(T, t, P) static void t##_init (T *); static int t##_get_type (void) { return 0; }
+#define G_CALLBACK(f) ((void *) (f))
+#define G_OBJECT(o) (o)
+#define GST_OBJECT(o) (o)
+#define GST_ELEMENT(o) (o)
+#define GST_TRACER(o) (o)
+#define GST_OBJECT_NAME(f) ((f)->name)
+#define GST_MESSAGE_TYPE(m) ((m)->type)
+#define GST_MESSAGE_SRC(m) ((m)->src)
+#define GST_PAD_PROBE_INFO_TYPE(i) ((i)->type)
+#define GST_PLUGIN_DEFINE(...)
+#define g_strcmp0 strcmp
+#define g_free free
+#define g_new0(T, n) calloc (n, sizeof (T))
+#define g_quark_from_static_string(s) 1
+#define g_object_set_qdata_full(o, q, d, f) ((o)->qdata = (d))
+#define g_object_get_qdata(o, q) ((o)->qdata)
+#define g_atomic_int_set(p, v) (*(p) = (v))
+#define g_atomic_int_get(p) (*(p))
+#define g_atomic_int_compare_and_exchange(p, a, b) (*(p) == (a) ? (*(p) = (b), TRUE) : FALSE)
+#define gst_caps_from_string(s) NULL
+#define gst_caps_unref(c) ((void) (c))
+#define gst_element_get_factory(e) (&(e)->factory)
+#define gst_object_unref(o) ((void) (o))
+#define gst_tracer_register(p, n, t) ((void) (t), 1)
+#define gst_message_parse_buffering(m, l) (*(l) = (m)->level)
+static void (*born) (GObject *, GstClockTime, GstElement *);
+static void (*added) (GObject *, GstClockTime, GstBin *, GstElement *, gboolean);
+static void (*posting) (GObject *, GstClockTime, GstElement *, GstMessage *);
+static GstPadProbeReturn (*probe) (GstPad *, GstPadProbeInfo *, gpointer);
+static void gst_tracing_register_hook (void *tracer, const char *name, void *hook) {
+    if (!strcmp (name, "element-new")) born = hook;
+    if (!strcmp (name, "bin-add-post")) added = hook;
+    if (!strcmp (name, "element-post-message-pre")) posting = hook;
+}
+static GstPad *gst_element_get_static_pad (GstElement *e, const char *name) { static GstPad p; return strcmp (name, "sink") ? NULL : &p; }
+static void gst_pad_add_probe (GstPad *pad, int mask, void *f, gpointer data, void *notify) { if (pad && mask == 7) probe = f; }
+static void g_object_get (gpointer o, const char *a, gboolean *reports, const char *b, guint *bytes, const char *c, guint *max, void *end) {
+    if (strcmp (a, "use-buffering") || strcmp (b, "current-level-bytes") || strcmp (c, "max-size-bytes")) abort ();
+    *reports = ((GstElement *) o)->reports; *bytes = ((GstElement *) o)->bytes; *max = 2097152;
+}
+static GstMessage *gst_message_new_buffering (GstElement *src, int level) {
+    GstMessage *m = calloc (1, sizeof *m); m->type = GST_MESSAGE_BUFFERING; m->src = src; m->level = level; return m;
+}
+static void gst_element_post_message (GstElement *e, GstMessage *m) {
+    posting (NULL, 0, e, m);  /* as GStreamer calls a tracer, before the bus gets the message */
+    if (m->type == GST_MESSAGE_BUFFERING) printf ("%d\n", m->level); else puts ("done");
+}
+static GstElement *player;
+static void g_object_set (gpointer o, const char *name, ...) {
+    GstElement *e = o; va_list v; va_start (v, name);
+    for (; name; name = va_arg (v, const char *)) {
+        if (!strcmp (name, "caps")) { va_arg (v, void *); continue; }
+        gboolean on = va_arg (v, int);
+        if (!strcmp (name, "use-rate-estimate")) e->estimates = on;
+        if (strcmp (name, "use-buffering")) continue;
+        e->reports = on;
+        if (!on && e->low) { e->low = FALSE; gst_element_post_message (player, gst_message_new_buffering (e, 100)); }
+    }
+    va_end (v);
+}
+"""
+GST_STAND_IN_MAIN = r"""
+int main (int argc, char **argv) {
+    GstElement top = { { argv[1] } }, bin = { { argv[2] } }, queue = { { argv[3] }, NULL, TRUE, TRUE, TRUE, 0 };
+    player = &top;
+    kiosk_subs_init (NULL);
+    born (NULL, 0, &top); born (NULL, 0, &bin); born (NULL, 0, &queue);
+    added (NULL, 0, &bin, &queue, TRUE);
+    for (int i = 4; i < argc; i++) {
+        GstPadProbeInfo data = { GST_PAD_PROBE_TYPE_BUFFER }, flush = { GST_PAD_PROBE_TYPE_EVENT_FLUSH };
+        GstMessage done = { GST_MESSAGE_ASYNC_DONE, &top, 0 };
+        if (!strcmp (argv[i], "estimates")) return queue.estimates;
+        if (!strcmp (argv[i], "done")) { gst_element_post_message (&top, &done); continue; }
+        if (!strcmp (argv[i], "flush")) { if (probe) probe (NULL, &flush, &queue); continue; }
+        queue.bytes = atoi (argv[i]) * 20972;
+        if (probe) probe (NULL, &data, &queue);
+        if (!queue.reports) continue;
+        queue.low = atoi (argv[i]) < 100;
+        gst_element_post_message (&top, gst_message_new_buffering (&queue, atoi (argv[i])));
+    }
+    return 0;
+}
+"""
 
 
 # kioskaudiosink.c, the audio sink of WebKit's player

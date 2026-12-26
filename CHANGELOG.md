@@ -662,6 +662,10 @@ manager, encrypted backup uploads, health checks, CI checks).
   a film paused for good while it buffered the whole of it on the disk. The kiosk no longer gives
   WebKit a file's own subtitle tracks, which the menu key could turn on, and streams the film from
   memory; the menu key still turns on the `.srt` beside a video.
+- **A film in the kiosk goes on by itself after a jump** (ADR-0534): WebKit paused and played it again
+  and again until a small buffer had filled, and now and then left it paused until a key was pressed. On
+  the kitchen PC the sound is now back within 0.4 to 1.8 s, where it took up to 5 s. A film whose
+  network stops still waits and goes on from where it stood.
 - **The temperature API lists no stand-in readings and no unset thresholds** (ADR-0529).
   `GET /api/v1/system/temperatures` no longer lists an ACPI thermal zone that its firmware leaves at
   0 °C, and the dashboard does not fall back to one. A threshold above 200 °C is now null, such as

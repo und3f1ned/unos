@@ -59,7 +59,10 @@ This folder is the build context of the four images, flat.
     the card's stream, which would not outlive a suspend (ADR-0530);
   - `kiosksubs.c`, a GStreamer tracer that `unos-kiosk.sh` loads (`GST_TRACERS`): playbin's
     `uridecodebin` exposes no subtitle stream of a file, which WebKit would join in a `concat`
-    that holds a film whose first one starts late at 0:00 (ADR-0531);
+    that holds a film whose first one starts late at 0:00 (ADR-0531); and from a jump
+    on, WebKit hears nothing of the level of `playbin`'s 2 MB buffer until it has been full once: by
+    it WebKit paused and played a film tens of times after a jump, and now and then left it paused
+    (ADR-0534);
   - `kiosk-media.py` and `www/`, the menu, the video list and the player, on 127.0.0.1:8090: it
     serves only the videos it lists, nothing hidden and nothing a link leads out of the pools,
     and answers only its own Host (ADR-0511). Under its network entry it lists the hosts of the LAN
@@ -163,8 +166,8 @@ This folder is the build context of the four images, flat.
   first `kiosk.sh apply`.
 - The kitchen PC has no UNOS and so no trigger: `sudo /srv/unos-kiosk/unos/deploy/kiosk.sh update` moves
   its checkout there, a `git clone` of the repository by root, to the newest release and applies it,
-  from `Dockerfile.x86` (until that checkout exists, it builds in `/srv/unos-kiosk/build`, a copy of this
-  folder). It keeps its data in `/srv/unos-kiosk/data` and has the boards' host script and unit, with the
+  from `Dockerfile.x86`. It runs under the names of ADR-0526 since 2026-12-26, from a commit of main after
+  v0.1.5, so `update` changes nothing until a newer release is out. It keeps its data in `/srv/unos-kiosk/data` and has the boards' host script and unit, with the
   files of `pc/` instead of `unos-kiosk-power.rules`. Those are installed by hand: `kiosk.sh` names the
   ones that differ, its own `local.conf` always among them. Its own `local.conf` needs
   `UNOS_KIOSK_POWER=host` too, so that the container leaves Power to logind (ADR-0527).
