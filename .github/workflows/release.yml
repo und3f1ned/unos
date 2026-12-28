@@ -159,7 +159,7 @@ jobs:
       # does not pin from its wheels' build, which no other scan sees, so trivy scans it first with
       # the policy of ADR-0446 (scripts/image-scan.sh), before anything is pushed. Both builds go to
       # GHCR by digest alone, and one index of the three takes the release's tag. The web UI's
-      # builder runs on the runner's platform, so its riscv64 image costs Caddy's stage alone
+      # builder runs on the runner's platform, so its riscv64 image costs the last stage alone
       # (ADR-0456).
       - name: Build and push the images
         env:

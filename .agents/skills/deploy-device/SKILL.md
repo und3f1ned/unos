@@ -40,8 +40,9 @@ The owner starts this skill (`/deploy-device`); the model does not load it on it
 
 6. **Build what changed.** A runtime file under `supervisor/` changed:
    `scripts/dev/deploy.sh build-supervisor`. Under `webui/`:
-   `scripts/dev/deploy.sh build-webui` (needs `webui/node_modules` from `make setup`; the
-   static files are built here and only the image's final stage on the device, ADR-0184).
+   `scripts/dev/deploy.sh build-webui` (needs `webui/node_modules` from `make setup` and a
+   running Docker; the static files and Caddy are built here and only the image's final stage on
+   the device, ADR-0184, ADR-0537).
    Only `deploy/` changed: no build. Result: a line `deploy-<service>:latest sha256:...
    created ...` (and, for the supervisor, `compose config: ok`).
 

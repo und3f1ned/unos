@@ -95,7 +95,7 @@ else
 fi
 if command -v npm > /dev/null 2>&1; then ok "npm $(npm --version)"; else missing "npm: it comes with Node.js"; fi
 if command -v openssl > /dev/null 2>&1; then ok "openssl (the stand-in's TLS certificate, make e2e-local)"; else optional "openssl: make e2e-local needs it for the stand-in's certificate"; fi
-if command -v docker > /dev/null 2>&1; then ok "docker (only for the compose test stack and scripts/test-cycle.sh)"; else optional "docker: only for the compose test stack and scripts/test-cycle.sh (docs/TESTING.md)"; fi
+if command -v docker > /dev/null 2>&1; then ok "docker (only for the compose test stack, scripts/test-cycle.sh and scripts/dev/deploy.sh build-webui)"; else optional "docker: only for the compose test stack, scripts/test-cycle.sh (docs/TESTING.md) and scripts/dev/deploy.sh build-webui"; fi
 
 if [ "$mode" = setup ] && [ "$problems" -gt 0 ]; then
     failed "$problems prerequisites are missing; nothing was changed. Install them, then run make setup again."

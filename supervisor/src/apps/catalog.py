@@ -475,7 +475,7 @@ APP_IMAGES: dict[str, PinnedImage] = {
     ),
     "traefik": PinnedImage(
         "traefik", "v3.7",
-        "sha256:6f1ea4f510932c13f4ee3fbdefcf84973a9bf0a1d9ac077433d8cd8666bfca93", 223_000_000, (),
+        "sha256:b6dce0b5902ca369f049d44a97f4932856472682764e2572f760694a9e61c968", 223_000_000, (),
     ),
     "ollama": PinnedImage(
         "ollama/ollama", "0.40.16",

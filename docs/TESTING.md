@@ -801,7 +801,8 @@ that answers no containers and no volumes will do, or the first of those steps f
   pull-request jobs can fail a commit that passed before for the same reason. Update the
   affected package then (`supervisor/requirements.txt`, or `webui/package-lock.json`, e.g. with
   `npm update <package>`) rather than weakening the check.
-- `.github/dependabot.yml` proposes grouped updates every week for pip, npm, GitHub Actions (the
+- `.github/dependabot.yml` proposes grouped updates every week for pip, npm, the Go modules of the
+  web UI's Caddy (ADR-0537), GitHub Actions (the
   commit of a newer release, ADR-0423) and the Docker base images (a newer digest of each pinned
   tag, ADR-0305), with a cooldown of a week and Conventional Commit prefixes. Nothing is merged
   automatically. New major npm versions and Playwright are left out (ADR-0427), and so are

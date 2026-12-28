@@ -2133,6 +2133,7 @@ def test_compare_finds_every_kind_of_difference(tmp_path):
      ("supervisor/requirements-dev.txt", None), ("supervisor/tests/test_smbconf.py", None),
      ("supervisor/Dockerfile.test", None), ("webui/src/routes/+page.svelte", "webui"),
      ("webui/static/favicon.png", "webui"), ("webui/package-lock.json", "webui"), ("webui/Caddyfile", "webui"),
+     ("webui/caddy/go.mod", "webui"), ("webui/caddy/main.go", "webui"),
      ("webui/tests/api.spec.ts", None), ("webui/playwright.config.ts", None), ("deploy/docker-compose.yml", "deploy"),
      ("deploy/update.sh", "deploy"), ("deploy/docker-compose.test.yml", None), ("deploy/AGENTS.md", None),
      ("docs/adr/0001-x.md", None), ("scripts/dev/deploy.sh", None), ("AGENTS.md", None)],
@@ -2518,6 +2519,89 @@ def test_deploy_sh_build_supervisor_says_whether_its_pinned_base_is_on_the_devic
         assert result.returncode == 1, result.stdout + result.stderr
         assert f"names the base {refused} without a digest" in result.stderr
         assert not [call for call in calls() if call.startswith(("tag ", "compose build"))], refused
+
+
+# docker for deploy.sh build-webui, on this machine (info, the stage caddy as a tar) and on the device
+# (the compose project, the base, the build of the last stage, whose context it lists). It logs every
+# call to FAKE_SSH_LOG/docker and fails on any other.
+STUB_DOCKER_WEBUI = textwrap.dedent(
+    """\
+    #!@PYTHON@
+    import io, json, os, sys, tarfile
+    args, log = sys.argv[1:], os.environ["FAKE_SSH_LOG"]
+    with open(os.path.join(log, "docker"), "a") as calls:
+        calls.write(" ".join(args) + "\\n")
+    if args == ["info"]:
+        sys.exit(int(os.environ.get("FAKE_DOCKER_INFO", "0")))
+    elif args[:2] == ["buildx", "build"]:
+        if "FAKE_CADDY_ERROR" in os.environ:
+            sys.exit(os.environ["FAKE_CADDY_ERROR"])
+        with tarfile.open(fileobj=sys.stdout.buffer, mode="w|") as tar:
+            for name, data in (("usr/bin/go", b"go"), ("out/caddy", b"caddy for " + args[3].encode())):
+                member = tarfile.TarInfo(name)
+                member.size, member.mode = len(data), 0o755
+                tar.addfile(member, io.BytesIO(data))
+    elif args == ["compose", "config", "--format", "json"]:
+        print(json.dumps({"name": "deploy"}))
+    elif args[:2] == ["image", "inspect"] or args[:1] == ["tag"]:
+        pass
+    elif args[:4] == ["build", "--pull=false", "-t", "deploy-webui:latest"]:
+        for name in ("Dockerfile", "caddy", "build/index.html"):
+            with open(os.path.join(args[4], name)) as source, \\
+                    open(os.path.join(log, "context-" + os.path.basename(name)), "w") as copy:
+                copy.write(source.read())
+    else:
+        sys.exit(f"the docker stub does not know {args}")
+    """
+)
+
+
+def test_deploy_sh_build_webui_builds_the_static_files_and_caddy_here(trees):
+    """The device builds only the last stage of webui/Dockerfile (ADR-0184): deploy.sh uploads the
+    static files of `npm run build` and Caddy, which this machine's Docker compiles for the
+    device's platform (ADR-0537), in place of the stages that build them."""
+    device, repo, checkout = trees
+    script = repo / "scripts" / "dev" / "deploy.sh"
+    text = script.read_text()
+    assert text.count("ctx=/dev/shm/") == 1  # the device's RAM; a Mac has no /dev/shm
+    script.write_text(text.replace("ctx=/dev/shm/", f"ctx={device.tmp}/"))
+    dockerfile = (DEV.parents[1] / "webui" / "Dockerfile").read_text()
+    for root in (repo, checkout):
+        make_tree(root, {"webui/Dockerfile": dockerfile, "webui/Caddyfile": "site\n", "deploy/docker-compose.yml": "x\n"})
+    (repo / "webui" / "node_modules").mkdir()
+    device.stub("docker", STUB_DOCKER_WEBUI)
+    device.stub("npm", "#!/bin/sh\nmkdir -p build && echo page > build/index.html\n")
+    device.stub("python3", '#!/bin/sh\nexec @PYTHON@ "$@"\n')
+
+    def build(machine: str = "aarch64", **fake: str) -> subprocess.CompletedProcess:
+        device.stub("uname", f'#!/bin/sh\n[ "$1" != -m ] || {{ echo {machine}; exit; }}\nexec /usr/bin/env -i /usr/bin/uname "$@"\n')
+        (device.log / "docker").unlink(missing_ok=True)
+        env = device.env(FAKE_SSH_MODE="local", UNOS_DEV_REPO=str(checkout), UNOS_DEV_PYTHON=sys.executable, **fake)
+        result = subprocess.run([str(script), "build-webui"], cwd=repo, env=env, capture_output=True, text=True,
+                                stdin=subprocess.DEVNULL, timeout=120)
+        assert wait_for(lambda: lock_is_free(device.lock))
+        return result
+
+    def calls() -> list[str]:
+        return (device.log / "docker").read_text().splitlines() if (device.log / "docker").exists() else []
+
+    for machine, platform in (("aarch64", "linux/arm64"), ("riscv64", "linux/riscv64")):
+        result = build(machine)
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert (device.log / "context-caddy").read_text() == f"caddy for {platform}"
+        assert (device.log / "context-index.html").read_text() == "page\n"
+        final = (device.log / "context-Dockerfile").read_text().splitlines()
+        assert [line for line in final if line.startswith("FROM ")] == [re.findall(r"^FROM .*$", dockerfile, re.M)[-1]]
+        assert "COPY caddy /usr/bin/caddy" in final and "COPY build /srv" in final
+        assert not [line for line in final if "--from=" in line]
+        assert "tag deploy-webui:latest deploy-webui:rollback" in calls()
+
+    for machine, fake, message in (("aarch64", {"FAKE_DOCKER_INFO": "1"}, "Docker does not run on this machine"),
+                                   ("aarch64", {"FAKE_CADDY_ERROR": "go: no such module"}, "go: no such module"),
+                                   ("mips", {}, "the device's machine is mips")):
+        result = build(machine, **fake)
+        assert result.returncode == 1 and message in result.stderr, result.stdout + result.stderr
+        assert not [call for call in calls() if call.startswith(("tag ", "build "))], message
 
 
 # --- the inbound IPv6 filter of the device (ADR-0301) ---------------------------------------

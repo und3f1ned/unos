@@ -112,8 +112,8 @@ write counts; its SD card holds the SD standby, changed only through its API (AD
   data volume into the git-ignored `tmp/dev/backup` and keeps the newest 3 (directories 700, files
   600: they hold the JWT secret, the password hashes and the database; only `rollback` reads
   them). Restoring the volume or fstab is an owner action.
-- The web UI's static files are built on the workstation, and the device builds only the image's
-  final stage (`deploy.sh build-webui`, ADR-0184). The Dockerfiles pin their base images by tag
+- The web UI's static files and its Caddy are built on the workstation, Caddy with its Docker
+  (ADR-0537), and the device builds only the image's final stage (`deploy.sh build-webui`, ADR-0184). The Dockerfiles pin their base images by tag
   and digest (ADR-0305). A release's riscv64 supervisor is `supervisor/Dockerfile` with its one pip
   layer (`RUN pip install --no-cache-dir pip==<x> setuptools==<y> ...`) replaced by an install of the
   wheels of `supervisor/Dockerfile.riscv64-wheels` (`scripts/riscv64-release-dockerfile.sh`, ADR-0458):

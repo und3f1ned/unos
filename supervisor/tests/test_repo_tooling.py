@@ -2232,13 +2232,18 @@ def test_dependabot_proposes_weekly_grouped_updates_with_conventional_prefixes()
     updates = {update["package-ecosystem"]: update for update in config["updates"]}
 
     assert config["version"] == 2
-    assert set(updates) == {"pip", "npm", "github-actions", "docker"}
+    assert set(updates) == {"pip", "npm", "gomod", "github-actions", "docker"}
     for update in updates.values():
         assert update["schedule"]["interval"] == "weekly"
         assert update["cooldown"]["default-days"] >= 7
         assert update["commit-message"]["prefix"] in CHECKER.TYPES
         assert update["groups"]
     assert updates["pip"]["directory"] == "/supervisor" and updates["npm"]["directory"] == "/webui"
+    # The web UI's Caddy (ADR-0537). Without `allow` Dependabot leaves out the modules that go.mod marks
+    # as indirect, golang.org/x/net among them.
+    assert updates["gomod"]["directory"] == "/webui/caddy"
+    assert updates["gomod"]["allow"] == [{"dependency-type": "direct"}, {"dependency-name": "golang.org/x/*"},
+                                         {"dependency-name": "github.com/klauspost/compress"}]
 
 
 def test_dependabot_proposes_the_next_commit_of_every_pinned_action():
@@ -2270,6 +2275,8 @@ def test_dependabot_leaves_major_npm_versions_and_playwright_alone():
         assert npm_ignored[name] is None, name
     # Dependabot names an image without its registry: mcr.microsoft.com/playwright is "playwright".
     assert docker_ignored["playwright"] is None
+    # A new minor version of Go moves with webui/caddy/go.mod by hand (ADR-0537).
+    assert docker_ignored["golang"] == ["version-update:semver-major", "version-update:semver-minor"]
     assert not [name for name in docker_ignored if "." in name.split("/")[0] or ":" in name.split("/")[0]]
 
 
