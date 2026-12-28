@@ -551,13 +551,14 @@ async def test_the_folder_is_checked_before_the_body_is_read(env, folder, status
     [
         (b"multipart/form-data", _part(b"file", b"x", b"x.bin") + END, 400, "Missing boundary in multipart."),
         (CONTENT_TYPE, b"--" + BOUNDARY + b"\r\nnot a header\r\n\r\nx\r\n" + END, 400, "Invalid multipart data."),
+        (CONTENT_TYPE, b'{"a": 1}', 400, "Invalid multipart data."),
         (CONTENT_TYPE, _part(b"", b"x").replace(b' name=""', b""), 400,
          'The Content-Disposition header field "name" must be provided.'),
         (b"application/json", b'{"file": "x.bin"}', 422, NO_FILE),
         (b"text/plain", b"file", 422, NO_FILE),
         (None, b"", 422, NO_FILE),
     ],
-    ids=["no-boundary", "malformed", "no-name", "json", "text", "no-content-type"],
+    ids=["no-boundary", "malformed", "no-boundary-in-the-body", "no-name", "json", "text", "no-content-type"],
 )
 async def test_the_form_is_read_only_for_a_folder_that_exists(env, content_type, body, status, detail):
     """For a missing folder: 404 before anything is read. Then the answers of before for the form."""

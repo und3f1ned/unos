@@ -2,8 +2,8 @@ module unos/caddy
 
 go 1.27.5
 
-// golang.org/x/net and klauspost/compress are newer than Caddy 2.11.9 asks for, for their fixes, and
-// x/net raises golang.org/x/crypto, sync, sys, term and text with it (ADR-0537).
+// golang.org/x/net, klauspost/compress and go.opentelemetry.io/otel are newer than Caddy 2.11.9 asks
+// for, for their fixes, and x/net raises golang.org/x/crypto, sync, sys, term and text with it (ADR-0537).
 require github.com/caddyserver/caddy/v2 v2.11.9
 
 require (

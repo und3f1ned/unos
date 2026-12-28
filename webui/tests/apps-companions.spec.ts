@@ -72,7 +72,7 @@ const APPS: Expected[] = [
     id: 'linkwarden',
     name: 'Linkwarden',
     companion: 'database',
-    size: '2.94 GB',
+    size: '2.95 GB',
     secrets: ['database/password', 'nextauth-secret'],
     wiring: [
       ['DATABASE_PASSWORD_FILE', '/run/secrets/db-password'],
