@@ -688,6 +688,33 @@ async def test_restic_is_stopped_with_its_process_group_at_its_timeout(env, monk
     assert gone(calls(env)[-1]["pid"])
 
 
+@pytest.mark.parametrize("step", ["restic", "probe"])
+async def test_a_stop_that_comes_as_a_step_of_the_copy_ends_is_not_swallowed(env, monkeypatch, step):
+    """asyncio.wait_for of Python 3.11 swallows it (ADR-0538): the next step, a backup of hours, then ran."""
+    restic = importlib.import_module("src.offsite.restic")
+
+    async def ends_as_the_stop_comes(*args, **options):
+        asyncio.get_running_loop().call_soon(copy.cancel)
+        return None
+
+    if step == "restic":
+        monkeypatch.setattr(restic, "_communicate", ends_as_the_stop_comes)
+        run = restic.run(["version"], dict(os.environ), timeout=5)
+    else:
+        monkeypatch.setattr(asyncio, "to_thread", ends_as_the_stop_comes)
+        run = offsite._unreachable(SimpleNamespace(kind=offsite.Kind.S3, endpoint="https://s3.test"))
+    copied = []
+
+    async def two_steps():
+        await run
+        await asyncio.sleep(0)  # the next step
+        copied.append("the next step")
+
+    copy = asyncio.create_task(two_steps())
+    await asyncio.wait({copy}, timeout=10)
+    assert copy.cancelled() and copied == []
+
+
 def test_a_stop_of_the_supervisor_ends_the_copy_and_records_it(env, monkeypatch):
     monkeypatch.setenv("UNOS_DISABLE_BACKGROUND_TASKS", "1")
     app.dependency_overrides[verify_token] = lambda: ADMIN

@@ -6,6 +6,9 @@ significant step. Features and their state live in `feature-list.json`, decision
 
 ## Now
 
+- On 2026-12-28 (Log): a stop of the supervisor no longer waits for a loop that lost its cancel, with
+  ADR-0538: the hang that ADR-0528 had put down to FastAPI was probably UNOS's own. FastAPI itself has not moved
+  yet: `architecture.fastapi-lifespan-hang`.
 - On 2026-12-28 (Log): the web UI's image builds Caddy itself with the current Go and modules,
   `ci.container-image-scanning` with ADR-0537, for the fix of CVE-2026-97044 among others. Hosts get it
   with the next release. Traefik's catalog pin follows its tag again.
@@ -950,6 +953,27 @@ Open owner actions:
     and a reboot check. On the PC tty63 is in front after its reboot; that its keyboard is off was not tried.
 
 ## Log
+
+### 2026-12-28: The dependency updates before v0.1.6, and the shutdown's hang found (ADR-0538, architecture.fastapi-lifespan-hang)
+
+- Dependabot's pull requests #166 (npm: @sveltejs/kit 3.5.3, svelte 5.63.0, svelte-check 4.8.1, vite 8.4.5),
+  #167 (pip: starlette 1.11.2, uvicorn 0.58.0, python-multipart 0.0.37, croniter 8.0.1, PyYAML 6.0.5, type
+  stubs), #174 (OpenTelemetry 1.47.0, which has #175 and #176 in it) and #178 (klauspost/compress 1.21.0,
+  golang.org/x/crypto 0.62.0) merged into the branch `deps-2026-12-28`. FastAPI stays at 0.165.1 (ADR-0528).
+- `make check` passed, but the lifespan tests, repeated beside `make e2e-local`, hung in 1 run of 30, with
+  FastAPI 0.165.1. Ten at a time they hung in 4 of 60. A list of the event loop's tasks named the one that
+  outlived its cancel, `unos-app-resources`: `asyncio.wait_for` of Python 3.11 swallows a cancel that comes
+  with the result. `asyncio.timeout` in its place: 130 of 130 runs passed. pip could not reach PyPI from the
+  session for a run with FastAPI 0.168.4.
+- The review in a fresh context found the same loss on the way of an alert (`host_name`) and in the off-device
+  copy (`run` of `restic.py`, `_unreachable`), and that python-multipart 0.0.37 reports a form without any
+  boundary at the end of the body, which UNOS did not catch. All are fixed, each with a test that failed.
+- `make e2e-local`: 1285 passed, 2 failed. The size of Linkwarden's images in `apps-companions.spec.ts` was
+  still that from before the new pin of its PostgreSQL (pull request #150). One sign-in of
+  `mobile-layout.spec.ts` ended with the browser's "Failed to fetch", without an error in the stand-in's logs.
+  Run again, the first passed with the size of now, and the second 24 times of 24.
+- In the VM `unos-host` (arm64) both new images ran on v0.1.5's installation and data: healthy, five stops
+  in about 0.5 s each, and no fixable high or critical vulnerability. `go mod tidy` changes nothing.
 
 ### 2026-12-28: Fixes for the weekly Audit: our own build of Caddy, Traefik's pin (ci.container-image-scanning, ADR-0537, apps.pinned-catalog-images)
 

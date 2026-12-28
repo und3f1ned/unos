@@ -6473,7 +6473,7 @@
       "adr": [
         "ADR-0528"
       ],
-      "notes": "Found on 2026-12-20 with the dependency update of that day (ADR-0528): 3 hangs in 28 runs with 0.168.0, none in 30 with 0.165.1. The TestClient waits in wait_shutdown while the event loop is idle. FastAPI 0.168.0 wraps the app's lifespan in _merge_lifespan_context with the router's _lifespan_dependencies."
+      "notes": "Found on 2026-12-20 with the dependency update of that day (ADR-0528): 3 hangs in 28 runs with 0.168.0, none in 30 with 0.165.1. The TestClient waits in wait_shutdown while the event loop is idle. FastAPI 0.168.0 wraps the app's lifespan in _merge_lifespan_context with the router's _lifespan_dependencies. 2026-12-28: a cause of the same hang is found and fixed in UNOS (ADR-0538). The hang came with FastAPI 0.165.1 too, in 4 of 60 runs with ten at a time: asyncio.wait_for of Python 3.11 in sample_once of src/apps/usage.py swallowed the cancel of stop_app_resources when it came with the pass's result. With asyncio.timeout 130 of 130 runs passed. Open: FastAPI's newest release, 50 runs and make check with it."
     },
     {
       "id": "device.kiosk-sleep-hang",

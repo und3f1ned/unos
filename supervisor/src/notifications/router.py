@@ -178,7 +178,8 @@ async def host_name() -> str | None:
         reading = _start_host_name_read()
         wait = reading.started + HOST_NAME_WAIT - time.monotonic()
         if wait > 0:
-            return await asyncio.wait_for(asyncio.wrap_future(reading.result), wait)
+            async with asyncio.timeout(wait):  # not asyncio.wait_for, which can swallow a stop (ADR-0538)
+                return await asyncio.wrap_future(reading.result)
         return reading.result.result(timeout=0)
     except TimeoutError:
         problem = f"hostname did not answer within {HOST_NAME_WAIT} s"

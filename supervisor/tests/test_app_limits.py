@@ -723,6 +723,25 @@ class TestPasses:
         assert started == [1]
         assert "Docker did not answer within 0.05 s" in caplog.text
 
+    def test_a_stop_that_comes_as_a_pass_ends_ends_the_loop(self, monkeypatch):
+        # asyncio.wait_for of Python 3.11 swallows a cancel that comes with the result (ADR-0538): the
+        # loop then went on, and the supervisor's shutdown waited for it until Docker killed it.
+        monkeypatch.setattr(usage, "_sample", lambda: None)
+        monkeypatch.setattr(usage, "_pass", None)
+        monkeypatch.setattr(usage, "_loop_task", None)
+
+        async def stop_as_the_pass_ends() -> bool:
+            await usage.start_app_resources()
+            loop_task = usage._loop_task
+            await asyncio.sleep(0)  # the first pass starts
+            usage._pass.add_done_callback(lambda _: loop_task.cancel())
+            await asyncio.wait({loop_task}, timeout=2)
+            ended = loop_task.done()
+            await usage.stop_app_resources()
+            return ended
+
+        assert asyncio.run(stop_as_the_pass_ends())
+
 
 class TestAlerts:
     def _limited(self, api, docker, cgroups, *, memory: int | None = 512 * MIB, cpus: float | None = None):
