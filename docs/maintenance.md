@@ -162,7 +162,8 @@ The owner releases (ADR-0050, ADR-0455):
    then `unos-webui`, **Package settings**, **Change visibility**, **Public**. Until then
    `install.sh` and `update.sh` fail to pull ("are its packages public?"). The same at the first
    release with the HDMI kiosk's images: `unos-kiosk-x86`, `unos-kiosk-rk3588` and
-   `unos-kiosk-bcm2711` (ADR-0527); until then a PC, an RK3588 board and a Raspberry Pi keep their
+   `unos-kiosk-bcm2711` (ADR-0527), which could be read without credentials right after the run of
+   v0.1.6; while they cannot, a PC, an RK3588 board and a Raspberry Pi keep their
    old kiosk, and a new install warns that it has none. While the repository
    is private, the release check of System > Updates and the one-line install answer 404 as
    well (ADR-0050).
