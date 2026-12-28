@@ -56,13 +56,19 @@ updates:
         patterns: ["*"]
 
   # The web UI's Caddy (ADR-0537): its releases, and the modules that go.mod raised past the release's
-  # own. go.mod marks those as indirect, which Dependabot leaves out unless `allow` names them. The
+  # own. go.mod marks those as indirect, which Dependabot leaves out unless `allow` names them (one by
+  # one: golang.org/x/* also takes crypto/x509roots/fallback, which has no releases and fails the run). The
   # other modules move with Caddy's release; the weekly image scan names one that needs more.
   - package-ecosystem: gomod
     directory: /webui/caddy
     allow:
       - dependency-type: direct
-      - dependency-name: "golang.org/x/*"
+      - dependency-name: "golang.org/x/crypto"
+      - dependency-name: "golang.org/x/net"
+      - dependency-name: "golang.org/x/sync"
+      - dependency-name: "golang.org/x/sys"
+      - dependency-name: "golang.org/x/term"
+      - dependency-name: "golang.org/x/text"
       - dependency-name: "github.com/klauspost/compress"
     schedule:
       interval: weekly
