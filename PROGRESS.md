@@ -6,12 +6,14 @@ significant step. Features and their state live in `feature-list.json`, decision
 
 ## Now
 
+- On 2026-12-28 (Log): v0.1.6 is released from `main` 271003a6, the first release with the kiosk's images. The VM
+  `unos-host` runs it. The boards are powered off: `update.sh`, or System > Updates, brings them v0.1.6.
 - On 2026-12-28 (Log): a stop of the supervisor no longer waits for a loop that lost its cancel, with
   ADR-0538: the hang that ADR-0528 had put down to FastAPI was probably UNOS's own. FastAPI itself has not moved
   yet: `architecture.fastapi-lifespan-hang`.
 - On 2026-12-28 (Log): the web UI's image builds Caddy itself with the current Go and modules,
   `ci.container-image-scanning` with ADR-0537, for the fix of CVE-2026-97044 among others. Hosts get it
-  with the next release. Traefik's catalog pin follows its tag again.
+  with v0.1.6. Traefik's catalog pin follows its tag again.
 - On 2026-12-26 (Log): a YouTube video in the kiosk starts by itself on a slow network too,
   `device.kiosk-youtube-late-start` with ADR-0536: about half of its starts on the kitchen PC had no sound for up to a
   minute. The rest of that wait is the network's: a new TCP connection took 2 to 5.5 s there. The PC runs it, the
@@ -38,8 +40,8 @@ significant step. Features and their state live in `feature-list.json`, decision
   The same test found the SoC cool with its heatsink and fan, and the NVMe drive 5 °C short of its warning;
   with a heatsink of its own (2026-12-21) the drive stays 28 °C below it.
 - On 2026-12-20 (Log): the HDMI kiosk ships with UNOS, `deploy.kiosk-ship` with ADR-0527: install.sh
-  installs it, a release publishes its images but the K1's, its data is in `/var/lib/unos/kiosk`. The pull
-  is checked at the first release that has the job `kiosk`.
+  installs it, a release publishes its images but the K1's, its data is in `/var/lib/unos/kiosk`. v0.1.6
+  published the images; an update of a PC that pulls its image is still to be checked.
 - On 2026-12-20 (Log): the HDMI kiosk is named `unos-kiosk`, `device.kiosk-rename` with ADR-0526. The
   N3160 and, since 2026-12-26, the kitchen PC run it; the W3, the F3 and the Pi 400 still run `k1-tv` until they
   are moved by hand.
@@ -953,6 +955,21 @@ Open owner actions:
     and a reboot check. On the PC tty63 is in front after its reboot; that its keyboard is off was not tried.
 
 ## Log
+
+### 2026-12-28: v0.1.6 released (deploy.release-images, deploy.kiosk-ship)
+
+- Tagged on 271003a6 after its CI passed, Build Check included, and the Audit on its branch (pull request
+  #179). `make check` had passed on the same tree.
+- `release.yml` (run 52380280540) took 72 minutes, 56 of them the riscv64 wheels, whose key had changed. It
+  published the GitHub release with `unos-supervisor` and `unos-webui` 0.1.6 for linux/amd64, linux/arm64 and
+  linux/riscv64, and for the first time the kiosk's images: `unos-kiosk-x86`, `unos-kiosk-rk3588` and
+  `unos-kiosk-bcm2711`, tagged with the key of `tv/` (a536afc9), each built in about two minutes. The manifests
+  of all five read without credentials right after the run.
+- On the arm64 Lima VM `unos-host`, `deploy/update.sh` went from v0.1.5 to v0.1.6 in 59 seconds. After a restart
+  of the VM the `unos` unit started v0.1.6 with no pull and no build: healthy, the web UI answered over
+  HTTPS, no error in the supervisor's log.
+- Not checked: v0.1.6 on any board, all powered off, so its riscv64 images have not run on a K1; on
+  amd64; and the pull of a kiosk image by a host.
 
 ### 2026-12-28: The dependency updates before v0.1.6, and the shutdown's hang found (ADR-0538, architecture.fastapi-lifespan-hang)
 
