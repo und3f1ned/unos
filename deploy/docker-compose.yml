@@ -159,7 +159,7 @@ services:
     # orders docker compose up, but at boot dockerd starts the containers it
     # still has itself, by their restart policy and at once (after a power
     # cut, or on a host without the unos unit of install.sh, such as the dev
-    # device; ADR-0307). busybox sh and wget (caddy:2-alpine) request the
+    # device; ADR-0307). busybox sh and wget (Alpine's) request the
     # health route at Caddy's upstream (webui/Caddyfile) without a proxy, like
     # the supervisor's own check, and pause 2 seconds after a failed try. A
     # try writes no file (-O /dev/null), and an error is printed only when it
@@ -197,7 +197,7 @@ services:
         ipv4_address: 172.31.254.2
     # Caddy, and the API behind it, over plain HTTP: the http:// site of
     # webui/Caddyfile serves /api/v1/health without the redirect to HTTPS.
-    # busybox wget (caddy:2-alpine).
+    # busybox wget (Alpine's).
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/api/v1/health"]
       interval: 30s

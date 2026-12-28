@@ -55,6 +55,27 @@ updates:
       npm:
         patterns: ["*"]
 
+  # The web UI's Caddy (ADR-0537): its releases, and the modules that go.mod raised past the release's
+  # own. go.mod marks those as indirect, which Dependabot leaves out unless `allow` names them. The
+  # other modules move with Caddy's release; the weekly image scan names one that needs more.
+  - package-ecosystem: gomod
+    directory: /webui/caddy
+    allow:
+      - dependency-type: direct
+      - dependency-name: "golang.org/x/*"
+      - dependency-name: "github.com/klauspost/compress"
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: build
+      include: scope
+    groups:
+      caddy:
+        patterns: ["*"]
+
   # The workflows pin every action to the commit of a release, with its version in a comment
   # (`actions/checkout@<sha> # v7.0.1`, ADR-0423): Dependabot proposes the newer release's
   # commit and rewrites the comment. No rule keeps an action back.
@@ -92,7 +113,11 @@ updates:
     ignore:
       - dependency-name: python
         update-types: ["version-update:semver-major", "version-update:semver-minor"]
-      # The Alpine release of the web UI's builder fixes its Node.js major version (ADR-0370).
+      # A new minor version of Go moves by hand, with the go line of webui/caddy/go.mod (ADR-0537).
+      - dependency-name: golang
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+      # The Alpine release of the web UI's builder fixes its Node.js major version (ADR-0370); that of
+      # its last stage moves by hand too (docs/maintenance.md, "The base images").
       - dependency-name: alpine
         update-types: ["version-update:semver-major", "version-update:semver-minor"]
       # Dependabot names an image without its registry (mcr.microsoft.com/playwright).

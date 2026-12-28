@@ -6,6 +6,9 @@ significant step. Features and their state live in `feature-list.json`, decision
 
 ## Now
 
+- On 2026-12-28 (Log): the web UI's image builds Caddy itself with the current Go and modules,
+  `ci.container-image-scanning` with ADR-0537, for the fix of CVE-2026-97044 among others. Hosts get it
+  with the next release. Traefik's catalog pin follows its tag again.
 - On 2026-12-26 (Log): a YouTube video in the kiosk starts by itself on a slow network too,
   `device.kiosk-youtube-late-start` with ADR-0536: about half of its starts on the kitchen PC had no sound for up to a
   minute. The rest of that wait is the network's: a new TCP connection took 2 to 5.5 s there. The PC runs it, the
@@ -947,6 +950,30 @@ Open owner actions:
     and a reboot check. On the PC tty63 is in front after its reboot; that its keyboard is off was not tried.
 
 ## Log
+
+### 2026-12-28: Fixes for the weekly Audit: our own build of Caddy, Traefik's pin (ci.container-image-scanning, ADR-0537, apps.pinned-catalog-images)
+
+- The Audit on main had failed since 2026-12-21, as two entries of `.trivyignore.yaml` ended and new
+  advisories came: seven fixable high findings, six vulnerabilities, in Caddy 2.11.9 (Go 1.27.3,
+  golang.org/x/net 0.60.0), and `traefik:v3.7` moved. `caddy:2-alpine` still names the pinned digest, and Caddy has no newer release.
+- Each vulnerability was held against `webui/Caddyfile`. Five are out of reach: nothing parses HTML or forms,
+  the admin API answers inside the container only, no HTTPS proxy is set, and the upstreams are ours.
+  CVE-2026-97044 is not: a probe against the web UI in the VM `unos-host` (arm64) reached it without a
+  sign-in, and no longer does with the new image.
+- So `webui/Dockerfile` builds Caddy 2.11.9 from `webui/caddy/` with Go 1.27.5 and x/net 0.65.0, on
+  `alpine:3.24` (ADR-0537). The build lists the same modules as the published binary; the image is
+  93.2 MB instead of 103 (166 on top of `caddy:2-alpine`). Caddy compiles in 42 s there, and for
+  linux/amd64, linux/riscv64 and linux/arm/v7 too. `scripts/image-scan.sh` found no fixable high or
+  critical vulnerability in the arm64 image.
+- In the VM the new image took over v0.1.5's web UI: healthy, the same local CA, the same headers, the
+  same redirect and the same type of every static file; `caddy reload` and a WebSocket's upgrade work. No board has run it yet.
+- `scripts/dev/deploy.sh build-webui` compiles Caddy with the workstation's Docker, and the dev devices need
+  `alpine:3.24` pulled first (the owner's, ADR-0211). Checked with the tests' stubs only.
+- The review in a fresh context found a test that still wanted the old base, Dependabot settings that would
+  have proposed neither x/net nor kept Go's minor version, and stale texts; all are fixed.
+- `traefik:v3.7` moved for linux/riscv64 only: the index we had pinned as v3.7.23 still held v3.7.22 for it,
+  and the new one has v3.7.23 on every platform. The other images are the same, so `disk_bytes` stays.
+  `record` changed this key only, and `tags` passed for all 75 images.
 
 ### 2026-12-26: The kitchen PC runs the kiosk of main with the day's three fixes (device.kiosk-youtube-late-start, device.kiosk-jump-hang)
 

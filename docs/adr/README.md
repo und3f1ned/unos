@@ -520,6 +520,7 @@ and this index, and `make check-fast` runs it.
 | [0520](0520-an-update-of-unos-builds-the-hdmi-kiosk-on-the-hosts-that-run-it-and-no-kiosk-image-is-published.md) | An update of UNOS builds the HDMI kiosk on the hosts that run it, and no kiosk image is published | superseded by [0527](0527-the-hdmi-kiosk-ships-with-unos-install-sh-installs-it-a-release-publishes-its-images-but-the-k1s-and-its-data-is-on-the-system-disk.md) | 2026-12-13 |
 | [0524](0524-a-coral-edge-tpu-on-pcie-gets-its-driver-from-install-sh-through-dkms.md) | A Coral Edge TPU on PCIe gets its driver from install.sh through DKMS, with UNOS's change for kernels from 6.12 on | accepted | 2026-12-19 |
 | [0527](0527-the-hdmi-kiosk-ships-with-unos-install-sh-installs-it-a-release-publishes-its-images-but-the-k1s-and-its-data-is-on-the-system-disk.md) | The HDMI kiosk ships with UNOS: install.sh installs it, a release publishes its images but the K1's, and its data is on the system disk | accepted | 2026-12-20 |
+| [0537](0537-the-web-uis-image-builds-caddys-release-with-the-current-go-and-modules.md) | The web UI's image builds Caddy's release with the current Go and modules | accepted | 2026-12-28 |
 
 ## Device
 

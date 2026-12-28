@@ -695,6 +695,10 @@ manager, encrypted backup uploads, health checks, CI checks).
   on to the next keyframe, or back to the one before for a seek back or in the last fragment.
 
 ### Security
+- The web UI's image builds Caddy 2.11.9 itself, with Go 1.27.5 and golang.org/x/net 0.65.0 instead of
+  the older ones of the published binary (ADR-0537). Of the six fixable high vulnerabilities, one
+  could be reached without a sign-in (CVE-2026-97044, CPU time). Dependabot now proposes Caddy's
+  releases and its golang.org/x modules. The image is 10 MB smaller.
 - The web UI's image takes Alpine's security fixes at its build, over the packages of its Caddy base:
   busybox and OpenSSL were the ones behind (ADR-0517).
 - The checks take their tools from pins: the workflows name every GitHub Action by the commit of its

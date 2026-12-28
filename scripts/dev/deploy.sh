@@ -19,7 +19,8 @@
 # The device checkout (UNOS_DEV_REPO) is compared and synced file by file by tree.py, which reads
 # it with the root filesystem read-only (ADR-0221); a sync writes only the files that differ,
 # after saving the device's versions of them here (tmp/dev/rollback). The web UI's static files
-# are built here from webui/node_modules of make setup, uploaded to the device's RAM, and only
+# are built here from webui/node_modules of make setup, and Caddy by the Docker of this machine
+# (stage caddy of webui/Dockerfile, ADR-0537); both are uploaded to the device's RAM, and only
 # the final stage of webui/Dockerfile is built there (ADR-0184). A build first tags the previous
 # image :rollback. Checks start no container (ADR-0183): after a build they read the image's
 # configuration, after up they run inside the running containers. backup (also the first part
@@ -142,13 +143,15 @@ set -euo pipefail
 repo=$1 ctx=$2
 trap '\''rm -rf "$ctx"'\'' EXIT
 cd "$repo/deploy"
-[ -f "$ctx/build/index.html" ] && [ -f "$ctx/Caddyfile" ] || { echo "the uploaded build is incomplete" >&2; exit 1; }
+[ -f "$ctx/build/index.html" ] && [ -f "$ctx/Caddyfile" ] && [ -x "$ctx/caddy" ] || { echo "the uploaded build is incomplete" >&2; exit 1; }
 cmp -s "$ctx/Caddyfile" "$repo/webui/Caddyfile" || { echo "webui/Caddyfile differs on the device: run deploy.sh sync" >&2; exit 1; }
-# The final stage of webui/Dockerfile, with the uploaded static files instead of the builder stage.
+# The final stage of webui/Dockerfile, with the uploaded static files and Caddy instead of the stages
+# that build them.
 awk '\''toupper($1) == "FROM" { stage = "" } { stage = stage $0 "\n" } END { printf "%s", stage }'\'' "$repo/webui/Dockerfile" \
-    | sed -E "s#^COPY --from=[^ ]+ /app/build #COPY build #" > "$ctx/Dockerfile"
+    | sed -E -e "s#^COPY --from=[^ ]+ /app/build #COPY build #" -e "s#^COPY --from=[^ ]+ /out/caddy #COPY caddy #" \
+    > "$ctx/Dockerfile"
 if grep -q -- "--from=" "$ctx/Dockerfile"; then
-    echo "the final stage of webui/Dockerfile copies more than /app/build from another stage" >&2
+    echo "the final stage of webui/Dockerfile copies more than /app/build and /out/caddy from other stages" >&2
     exit 1
 fi
 base=$(awk '\''toupper($1) == "FROM" { print $2; exit }'\'' "$ctx/Dockerfile")
@@ -291,9 +294,18 @@ step_build_supervisor() {
 }
 
 step_build_webui() {
-    local webui=$UNOS_REPO_ROOT/webui ctx log
+    local webui=$UNOS_REPO_ROOT/webui ctx log machine platform out
     [ -d "$webui/node_modules" ] || dev_die "webui/node_modules is missing: run make setup"
     "$PYTHON3" "$TREE" verify webui
+    machine=$(dev_ssh uname -m)
+    case $machine in
+        x86_64) platform=linux/amd64 ;;
+        aarch64) platform=linux/arm64 ;;
+        riscv64) platform=linux/riscv64 ;;
+        armv7l) platform=linux/arm/v7 ;;
+        *) dev_die "the device's machine is ${machine:-unknown}: no platform of webui/Dockerfile" ;;
+    esac
+    docker info > /dev/null 2>&1 || dev_die "Docker does not run on this machine: it builds the web UI's Caddy (ADR-0537)"
     mkdir -p "$UNOS_DEV_STATE_DIR"
     log=$UNOS_DEV_STATE_DIR/webui-build.log
     echo "npm run build in webui (log: $log)"
@@ -302,8 +314,18 @@ step_build_webui() {
         dev_die "npm run build failed"
     fi
     [ -f "$webui/build/index.html" ] || dev_die "npm run build made no build/index.html"
+    log=$UNOS_DEV_STATE_DIR/caddy-build.log
+    out=$UNOS_DEV_STATE_DIR/caddy-build
+    echo "Caddy for $platform (log: $log)"
+    rm -rf "$out"
+    mkdir "$out"
+    if ! docker buildx build --platform "$platform" --target caddy --output type=tar,dest=- "$webui" 2> "$log" \
+        | tar -xf - -C "$out" --strip-components 1 out/caddy; then
+        tail -n 30 "$log" >&2
+        dev_die "the build of Caddy failed"
+    fi
     ctx=/dev/shm/unos-dev-webui-$$-$RANDOM
-    (cd "$webui" && COPYFILE_DISABLE=1 tar --no-xattrs -czf - build Caddyfile) \
+    (cd "$webui" && COPYFILE_DISABLE=1 tar --no-xattrs -czf - build Caddyfile -C "$out" caddy) \
         | dev_ssh "rm -rf $ctx && mkdir -m 700 $ctx && tar -xzf - --no-same-owner -C $ctx"
     dev_remote "$REMOTE_BUILD_WEBUI" "$UNOS_DEV_REPO" "$ctx"
 }

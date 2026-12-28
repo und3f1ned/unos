@@ -71,7 +71,7 @@ machine with Docker that runs linux/arm/v7 images (Docker Desktop does;
 elsewhere `docker run --privileged --rm tonistiigi/binfmt --install arm`), in
 the root of a checkout of the same release tag, and load it on the host (the
 web UI's files are built in that machine's own platform, and only the image's
-Caddy stage is ARMv7's):
+last stage is ARMv7's):
 
 ```bash
 docker buildx build --platform linux/arm/v7 -t deploy-webui:latest --load webui

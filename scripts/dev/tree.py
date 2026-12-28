@@ -61,6 +61,7 @@ RUNTIME: dict[str, tuple[str, ...]] = {
         "webui/Dockerfile",
         "webui/.dockerignore",
         "webui/Caddyfile",
+        "webui/caddy/*",
         "webui/package.json",
         "webui/package-lock.json",
         "webui/vite.config.ts",

@@ -6799,12 +6799,62 @@ class TestBaseImages:
             assert runs[0].startswith("RUN apt-get update && apt-get upgrade -y && apt-get install -y "), arch
 
     def test_the_webui_image_takes_alpines_updates_over_its_bases_packages(self):
-        # Caddy's base holds Alpine's packages of its build day: the weekly scan of 2026-12-07 found
+        # The base holds Alpine's packages of its build day: the weekly scan of 2026-12-07 found
         # fixable openssl and busybox vulnerabilities in it that only an upgrade takes away (ADR-0517).
         last = _stages((REPO_ROOT / "webui" / "Dockerfile").read_text())[-1]
 
-        assert last["image"].startswith("caddy:2-alpine@sha256:")
+        assert last["image"].startswith("alpine:3.24@sha256:")
         assert last["run"][0] == "RUN apk upgrade --no-cache"
+
+
+class TestWebuiCaddy:
+    """The web UI's image builds Caddy's release with the current Go and modules (ADR-0537): the
+    published binary keeps those of its release's day, with their vulnerabilities."""
+
+    MODULE = REPO_ROOT / "webui" / "caddy"
+    # The first versions with the fixes of the scan of 2026-12-21 (six vulnerabilities, CVE-2026-97044 among them) and
+    # of 2026-12-12 (CVE-2026-116591).
+    FIXED = {"go": (1, 27, 5), "golang.org/x/net": (0, 64, 0), "github.com/klauspost/compress": (1, 20, 2)}
+
+    def _versions(self):
+        text = (self.MODULE / "go.mod").read_text()
+        versions = dict(re.findall(r"^(?:require )?\s*([\w./-]+\.[\w./-]+) v(\S+)", text, re.M))
+        versions["go"] = re.search(r"^go (\S+)$", text, re.M)[1]
+        return versions
+
+    def test_the_modules_have_the_fixes(self):
+        versions = self._versions()
+
+        assert "github.com/caddyserver/caddy/v2" in versions
+        for name, fixed in self.FIXED.items():
+            assert tuple(int(part) for part in versions[name].split(".")) >= fixed, name
+            if name != "go":
+                assert f"{name} v{versions[name]} h1:" in (self.MODULE / "go.sum").read_text(), name
+
+    def test_a_stage_of_its_own_builds_it_with_the_go_of_its_module(self):
+        stages = _stages((REPO_ROOT / "webui" / "Dockerfile").read_text())
+        (caddy,) = [stage for stage in stages if stage["name"] == "caddy"]
+        (build,) = [run for run in caddy["run"] if " go build " in run]
+
+        minor = ".".join(self._versions()["go"].split(".")[:2])
+        assert caddy["image"].startswith(f"golang:{minor}-alpine@sha256:")
+        # For the image's platform, with the modules that go.mod and go.sum pin and no others.
+        assert 'GOOS="$TARGETOS" GOARCH="$TARGETARCH"' in build and "CGO_ENABLED=0" in build
+        assert "-mod=readonly" in build and build.endswith("-o /out/caddy .")
+        # Caddy's own build tags, which leave out storage that nothing here uses.
+        assert "-tags nobadger,nomysql,nopgx " in build
+
+    def test_the_image_has_that_caddy_only_and_checks_the_caddyfile_with_it(self):
+        text = (REPO_ROOT / "webui" / "Dockerfile").read_text()
+        last = _instructions(text[text.rindex("\nFROM "):])
+
+        assert last.index("COPY --from=caddy /out/caddy /usr/bin/caddy") \
+            < next(n for n, line in enumerate(last) if line.startswith("RUN caddy adapt "))
+        assert not re.search(r"^FROM\b.*\bcaddy:", text, re.M)
+        # What caddy:2-alpine sets: where Caddy keeps its CA (the volumes of deploy/docker-compose.yml)
+        # and the types of the static files.
+        assert "ENV XDG_CONFIG_HOME=/config XDG_DATA_HOME=/data" in last
+        assert any(line.startswith("RUN apk add ") and "mailcap" in line for line in last)
 
 
 # The architectures of BuildKit's TARGETARCH that UNOS builds or pulls images for: those of a release
@@ -7209,9 +7259,9 @@ class TestHealthchecks:
     def test_webui_check_reaches_the_api_through_caddy_over_plain_http(self, compose_file):
         check = _compose_file(compose_file)["services"]["webui"]["healthcheck"]
         assert check["test"] == ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/api/v1/health"]
-        # busybox wget: the image is Caddy on Alpine.
+        # busybox wget: the image is Caddy on Alpine (ADR-0537).
         stages = re.findall(r"^FROM (\S+)", (REPO_ROOT / "webui" / "Dockerfile").read_text(), re.M)
-        assert re.fullmatch(r"caddy:[\w.]+-alpine@sha256:[0-9a-f]{64}", stages[-1])
+        assert re.fullmatch(r"alpine:[\d.]+@sha256:[0-9a-f]{64}", stages[-1])
         # The http:// site answers the health route itself instead of
         # redirecting it to HTTPS.
         http_site = (REPO_ROOT / "webui" / "Caddyfile").read_text().split("\nhttp:// {\n", 1)[1]
@@ -8441,7 +8491,7 @@ class TestReleaseWorkflow:
         # amd64 and arm64 from supervisor/Dockerfile as before; riscv64 from the same file with its pip
         # layer replaced by an install from the wheels of the job wheels (scripts/riscv64-release-
         # dockerfile.sh); the three in one index under the release's tag. The web UI's builder runs on
-        # the runner's platform, so its riscv64 image costs Caddy's stage alone (ADR-0456).
+        # the runner's platform, so its riscv64 image costs the last stage alone (ADR-0456).
         names = [step.get("name") for step in _release_jobs()["images"]["steps"]]
         assert names.index("Set up QEMU") < names.index("Set up Docker Buildx") \
             < names.index("Log in to GHCR") < names.index("Build and push the images")
