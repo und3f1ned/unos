@@ -306,6 +306,8 @@ manager, encrypted backup uploads, health checks, CI checks).
   but a GitHub-hosted runner, and the check one with pools.
 
 ### Changed
+- A custom schedule of a task that names a day of the month together with `#`, `L` or `W` runs only on
+  days that meet both, and `31-L` as the day of the month means the 31st (croniter 8).
 - **The kiosk's volume goes up to 150 %** (ADR-0532), for films whose 5.1 sound is quiet once mixed down
   to stereo. 100 % is as loud as before; the bar on the screen is full at 150 %.
 - **The HDMI kiosk is named `unos-kiosk`** (ADR-0526): its container and service
@@ -653,6 +655,9 @@ manager, encrypted backup uploads, health checks, CI checks).
   a balance or a disk's removal that runs shows a pulsing dot in place of a spinner.
 
 ### Fixed
+- A stop of the supervisor could wait until Docker killed it, when it came just as UNOS had read the
+  use of the apps' containers or sent an alert: the stop was lost, and that loop went on. A stopped
+  off-device copy could go on with its next step the same way (ADR-0538).
 - **A YouTube video left on pause plays and closes after the kiosk's PC slept** (ADR-0530). After the
   wake the video stood with "Loading..." and Back did nothing until Home: the USB sound card does not
   keep a paused stream through a suspend, and the page then waited for it forever. A pause now stops the
@@ -696,9 +701,10 @@ manager, encrypted backup uploads, health checks, CI checks).
 
 ### Security
 - The web UI's image builds Caddy 2.11.9 itself, with Go 1.27.5 and golang.org/x/net 0.65.0 instead of
-  the older ones of the published binary (ADR-0537). Of the six fixable high vulnerabilities, one
-  could be reached without a sign-in (CVE-2026-97044, CPU time). Dependabot now proposes Caddy's
-  releases and its golang.org/x modules. The image is 10 MB smaller.
+  the older ones of the published binary (ADR-0537). OpenTelemetry is 1.47.0,
+  for CVE-2026-128085. Of the six fixable high vulnerabilities, one could be reached without a
+  sign-in (CVE-2026-97044, CPU time). Dependabot now proposes Caddy's releases and its golang.org/x
+  modules. The image is 10 MB smaller.
 - The web UI's image takes Alpine's security fixes at its build, over the packages of its Caddy base:
   busybox and OpenSSL were the ones behind (ADR-0517).
 - The checks take their tools from pins: the workflows name every GitHub Action by the commit of its

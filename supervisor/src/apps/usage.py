@@ -401,7 +401,9 @@ async def sample_once() -> None:
         return
     _pass = asyncio.ensure_future(asyncio.to_thread(_sample))
     try:
-        found = await asyncio.wait_for(asyncio.shield(_pass), PASS_TIMEOUT_SECONDS)
+        # Not asyncio.wait_for: that of Python 3.11 swallows a stop that comes with the result (ADR-0538).
+        async with asyncio.timeout(PASS_TIMEOUT_SECONDS):
+            found = await asyncio.shield(_pass)
     except TimeoutError:
         if not _state.docker_failed:
             logger.warning("Could not read the use of the apps' containers: Docker did not answer within %s s",

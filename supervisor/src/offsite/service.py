@@ -904,8 +904,8 @@ async def _unreachable(settings: OffsiteSettings) -> str | None:
             options["cadata"] = settings.certificate
     try:
         # The name's lookup is not bounded by the socket's timeout.
-        return await asyncio.wait_for(asyncio.to_thread(probe_store, settings.endpoint or "", **options),
-                                      PROBE_TIMEOUT + 5)
+        async with asyncio.timeout(PROBE_TIMEOUT + 5):  # not asyncio.wait_for, which can swallow a stop (ADR-0538)
+            return await asyncio.to_thread(probe_store, settings.endpoint or "", **options)
     except TimeoutError:
         return f"{what} does not answer at {settings.endpoint}: no answer within {PROBE_TIMEOUT:g} s"
 

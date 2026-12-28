@@ -1267,3 +1267,49 @@ class TestAlertsOffTheEventLoop:
         monkeypatch.setattr(health_router, "send_through", slow_telegram)
         await health_router.send_raid_alert("data", "error", 1, "details")
         assert "Could not send alert" in caplog.text
+
+    async def test_a_stop_that_comes_as_an_alert_is_sent_is_not_swallowed(self, monkeypatch):
+        # As asyncio.wait_for of Python 3.11 does (ADR-0538): the monitor's loop that sent the alert
+        # went on after its stop, and the supervisor's shutdown waited for it.
+        config = NotificationConfig(
+            channel=NotificationChannel.TELEGRAM,
+            telegram_config=TelegramConfig(bot_token="t", chat_id="1"),
+        )
+        monkeypatch.setattr(health_router, "load_notification_configs", lambda: [config])
+        monkeypatch.setattr(health_router, "save_logs", lambda entries: None)
+
+        async def sent_as_the_stop_comes(config, event):
+            asyncio.get_running_loop().call_soon(alert.cancel)
+            return True, None
+
+        monkeypatch.setattr(health_router, "send_through", sent_as_the_stop_comes)
+        alert = asyncio.create_task(health_router.send_raid_alert("data", "error", 1, "details"))
+        await asyncio.wait({alert}, timeout=2)
+        assert alert.cancelled()
+
+    async def test_a_stop_that_comes_with_the_hosts_name_of_an_alert_is_not_swallowed(self, monkeypatch):
+        # The sender runs in the task of the loop, its wait for the host's name too.
+        notifications = importlib.import_module("src.notifications.router")
+        config = NotificationConfig(
+            channel=NotificationChannel.TELEGRAM,
+            telegram_config=TelegramConfig(bot_token="t", chat_id="1"),
+        )
+        monkeypatch.setattr(health_router, "load_notification_configs", lambda: [config])
+        monkeypatch.setattr(health_router, "save_logs", lambda entries: None)
+
+        async def sent(request, timeout, failure):
+            return True, None
+
+        monkeypatch.setattr(notifications, "_send_http", sent)
+        name_read = asyncio.wrap_future
+        named = []
+
+        def stop_with_the_name(future):
+            name = name_read(future)
+            name.add_done_callback(lambda _: named.append(alert.cancel()))
+            return name
+
+        monkeypatch.setattr(asyncio, "wrap_future", stop_with_the_name)
+        alert = asyncio.create_task(health_router.send_raid_alert("data", "error", 1, "details"))
+        await asyncio.wait({alert}, timeout=2)
+        assert named and alert.cancelled()

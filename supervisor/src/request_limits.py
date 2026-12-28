@@ -473,7 +473,10 @@ class _UploadForm:
 
     def finish(self) -> None:
         """The body has ended: 422 unless the file part ended (its closing boundary arrived)."""
-        self._parser.finalize()
+        try:
+            self._parser.finalize()
+        except FormParserError:  # no boundary came at all
+            raise HTTPException(400, "Invalid multipart data.") from None
         if not self._file_complete or self._file_replaced:
             raise HTTPException(422, NO_FILE_DETAIL)
 

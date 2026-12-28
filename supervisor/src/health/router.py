@@ -555,7 +555,10 @@ async def _deliver_alert(event: NotificationEvent) -> None:
                 # Telegram, webhooks, Discord and Slack; a channel without its settings is
                 # recorded as failed, as its test send reports it.
                 sending = send_through(config, event)
-            sent, error = await asyncio.wait_for(sending, ALERT_TIMEOUT)
+            # Not asyncio.wait_for: that of Python 3.11 swallows the stop of the loop that sends the
+            # alert when it comes with the result (ADR-0538).
+            async with asyncio.timeout(ALERT_TIMEOUT):
+                sent, error = await sending
         except TimeoutError:
             sent, error = False, f"no answer within {ALERT_TIMEOUT} s"
         except Exception as exc:

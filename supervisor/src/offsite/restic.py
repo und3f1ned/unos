@@ -172,7 +172,8 @@ async def run(args: list[str], env: dict[str, str], *, timeout: float, stdin: by
         if out is not None:
             out.close()  # restic has its own descriptor of the file
     try:
-        return await asyncio.wait_for(_communicate(process, stdin, on_error_line), timeout)
+        async with asyncio.timeout(timeout):  # not asyncio.wait_for, which can swallow a stop (ADR-0538)
+            return await _communicate(process, stdin, on_error_line)
     except TimeoutError:
         await _kill(process)
         raise Timeout(timeout) from None
