@@ -971,6 +971,9 @@ Open owner actions:
   `alpine:3.24` pulled first (the owner's, ADR-0211). Checked with the tests' stubs only.
 - The review in a fresh context found a test that still wanted the old base, Dependabot settings that would
   have proposed neither x/net nor kept Go's minor version, and stale texts; all are fixed.
+- PR #172 is merged, and the Audit of main passed the same day with every job. Dependabot's first run for
+  `/webui/caddy` failed on `golang.org/x/crypto/x509roots/fallback`, a module without releases that the
+  pattern `golang.org/x/*` had taken in: `allow` now names each module.
 - `traefik:v3.7` moved for linux/riscv64 only: the index we had pinned as v3.7.23 still held v3.7.22 for it,
   and the new one has v3.7.23 on every platform. The other images are the same, so `disk_bytes` stays.
   `record` changed this key only, and `tags` passed for all 75 images.

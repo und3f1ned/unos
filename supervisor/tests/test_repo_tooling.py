@@ -2240,10 +2240,13 @@ def test_dependabot_proposes_weekly_grouped_updates_with_conventional_prefixes()
         assert update["groups"]
     assert updates["pip"]["directory"] == "/supervisor" and updates["npm"]["directory"] == "/webui"
     # The web UI's Caddy (ADR-0537). Without `allow` Dependabot leaves out the modules that go.mod marks
-    # as indirect, golang.org/x/net among them.
+    # as indirect, golang.org/x/net among them. A pattern golang.org/x/* fails each run on
+    # golang.org/x/crypto/x509roots/fallback, a module without releases.
     assert updates["gomod"]["directory"] == "/webui/caddy"
-    assert updates["gomod"]["allow"] == [{"dependency-type": "direct"}, {"dependency-name": "golang.org/x/*"},
-                                         {"dependency-name": "github.com/klauspost/compress"}]
+    assert updates["gomod"]["allow"] == [
+        {"dependency-type": "direct"},
+        *({"dependency-name": f"golang.org/x/{name}"} for name in ("crypto", "net", "sync", "sys", "term", "text")),
+        {"dependency-name": "github.com/klauspost/compress"}]
 
 
 def test_dependabot_proposes_the_next_commit_of_every_pinned_action():
