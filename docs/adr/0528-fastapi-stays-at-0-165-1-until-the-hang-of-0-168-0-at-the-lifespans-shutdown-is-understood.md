@@ -1,5 +1,6 @@
 ---
-status: accepted
+status: superseded
+superseded-by: ADR-0539
 date: 2026-12-20
 area: architecture
 decided-by: agent
@@ -8,6 +9,8 @@ decided-by: agent
 # ADR-0528: FastAPI stays at 0.165.1 until the hang of 0.168.0 at the lifespan's shutdown is understood
 
 ## Context
+
+Superseded by ADR-0539: the cause was a loop of UNOS that lost its stop (ADR-0538), and FastAPI moves again.
 
 Dependabot's update of 2026-12-19 moved FastAPI from 0.165.1 to 0.168.0, with uvicorn, pyotp and the test tools. With it, `make check` on the workstation stopped in `tests/test_pool_persistence.py::TestLifespanRunsReconcile`: the `TestClient` waited for the lifespan's shutdown until the test's timeout, its worker ended, and the coverage of the run fell below its floor. Run alone, `TestLifespanRunsReconcile` with `tests/test_lifespan.py` hung in 3 of 28 runs with FastAPI 0.168.0, and in none of 30 with 0.165.1 and every other update of the batch, nor in 10 with the packages before the batch. CI passed Dependabot's pull request, which ran the tests once.
 

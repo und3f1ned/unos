@@ -6459,21 +6459,24 @@
     {
       "id": "architecture.fastapi-lifespan-hang",
       "category": "architecture",
-      "description": "The supervisor's lifespan shuts down every time with FastAPI 0.168.0 or later: the cause of the hang that ADR-0528 found is fixed, and FastAPI moves to its newest release",
+      "description": "The supervisor's lifespan shuts down every time with FastAPI 0.168.0 or later: the cause of the hang that ADR-0528 found is fixed, and FastAPI moves to its newest release past Dependabot's cooldown",
       "steps": [
         "A test hangs at the lifespan's shutdown with FastAPI 0.168.0 every time, or in a loop of runs, and passes after the fix",
-        "make test TESTS='tests/test_pool_persistence.py::TestLifespanRunsReconcile tests/test_lifespan.py' passes 50 times in a row with the newest FastAPI",
-        "supervisor/requirements.txt names the newest FastAPI, and make check passes"
+        "make test TESTS='tests/test_pool_persistence.py::TestLifespanRunsReconcile tests/test_lifespan.py' passes 50 times in a row with the newest FastAPI past Dependabot's cooldown",
+        "supervisor/requirements.txt names that FastAPI, and make check passes"
       ],
       "verified_by": [
         "supervisor/tests/test_lifespan.py",
-        "supervisor/tests/test_pool_persistence.py"
+        "supervisor/tests/test_pool_persistence.py",
+        "supervisor/tests/test_app_limits.py"
       ],
-      "passes": false,
+      "passes": true,
       "adr": [
-        "ADR-0528"
+        "ADR-0528",
+        "ADR-0538",
+        "ADR-0539"
       ],
-      "notes": "Found on 2026-12-20 with the dependency update of that day (ADR-0528): 3 hangs in 28 runs with 0.168.0, none in 30 with 0.165.1. The TestClient waits in wait_shutdown while the event loop is idle. FastAPI 0.168.0 wraps the app's lifespan in _merge_lifespan_context with the router's _lifespan_dependencies. 2026-12-28: a cause of the same hang is found and fixed in UNOS (ADR-0538). The hang came with FastAPI 0.165.1 too, in 4 of 60 runs with ten at a time: asyncio.wait_for of Python 3.11 in sample_once of src/apps/usage.py swallowed the cancel of stop_app_resources when it came with the pass's result. With asyncio.timeout 130 of 130 runs passed. Open: FastAPI's newest release, 50 runs and make check with it."
+      "notes": "Found on 2026-12-20 with the dependency update of that day (ADR-0528): 3 hangs in 28 runs with 0.168.0, none in 30 with 0.165.1. The TestClient waits in wait_shutdown while the event loop is idle. FastAPI 0.168.0 wraps the app's lifespan in _merge_lifespan_context with the router's _lifespan_dependencies. 2026-12-28: a cause of the same hang is found and fixed in UNOS (ADR-0538). The hang came with FastAPI 0.165.1 too, in 4 of 60 runs with ten at a time: asyncio.wait_for of Python 3.11 in sample_once of src/apps/usage.py swallowed the cancel of stop_app_resources when it came with the pass's result. With asyncio.timeout 130 of 130 runs passed. 2026-12-29: with FastAPI 0.168.4, the newest release a week old (Dependabot's cooldown), 7 of 80 runs hung with the old sample_once and none of 120 with the fix; make check passed with it (ADR-0539)."
     },
     {
       "id": "device.kiosk-sleep-hang",

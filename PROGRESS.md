@@ -8,9 +8,8 @@ significant step. Features and their state live in `feature-list.json`, decision
 
 - On 2026-12-28 (Log): v0.1.6 is released from `main` 271003a6, the first release with the kiosk's images. The VM
   `unos-host` runs it. The boards are powered off: `update.sh`, or System > Updates, brings them v0.1.6.
-- On 2026-12-28 (Log): a stop of the supervisor no longer waits for a loop that lost its cancel, with
-  ADR-0538: the hang that ADR-0528 had put down to FastAPI was probably UNOS's own. FastAPI itself has not moved
-  yet: `architecture.fastapi-lifespan-hang`.
+- On 2026-12-29 (Log): FastAPI is at 0.168.4 on `main`, after v0.1.6, with ADR-0539: its hang at the shutdown was a
+  loop of UNOS that lost its stop, fixed in v0.1.6 (ADR-0538).
 - On 2026-12-28 (Log): the web UI's image builds Caddy itself with the current Go and modules,
   `ci.container-image-scanning` with ADR-0537, for the fix of CVE-2026-97044 among others. Hosts get it
   with v0.1.6. Traefik's catalog pin follows its tag again.
@@ -955,6 +954,17 @@ Open owner actions:
     and a reboot check. On the PC tty63 is in front after its reboot; that its keyboard is off was not tried.
 
 ## Log
+
+### 2026-12-29: FastAPI 0.168.4 (architecture.fastapi-lifespan-hang, ADR-0539)
+
+- FastAPI moved from 0.165.1 to 0.168.4, the newest release that is a week old; 0.170.1 was a day old. No other pinned package
+  changed.
+- The lifespan tests, ten runs at a time, with 0.168.4: 7 hangs in 80 runs with the `sample_once` from before
+  ADR-0538, none in 120 with the fix. So the hang of ADR-0528 was UNOS's own.
+- `make check` passed with it, and so did the E2E specs of sign-in, roles, API tokens, files, backup and live
+  updates (154 passed, 14 skipped). The review in a fresh context compared both versions: the dependencies of all 294
+  operations and WebSockets, the OpenAPI schema and 2004 answers are the same. It found that no test would see
+  FastAPI 0.170 answer `HEAD` on every `GET` route; one does now, and that update has to decide on it.
 
 ### 2026-12-28: v0.1.6 released (deploy.release-images, deploy.kiosk-ship)
 
