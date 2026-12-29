@@ -296,6 +296,16 @@ class TestRouteMatrix:
             ("POST", f"{API}/offsite/restore-files"),
         } <= operations
 
+    def test_no_get_route_answers_head_by_itself(self, client):
+        # FastAPI 0.170 answers HEAD on every GET route without naming it in the route's methods, so the
+        # matrix would not see it. Its update decides on HEAD first (ADR-0539).
+        operations = _http_operations()
+        declared = {path for method, path, _ in operations if method == "HEAD"}
+        answers = {path: client.request("HEAD", _url(path)).status_code
+                   for method, path, _ in operations if method == "GET" and path not in declared}
+        assert len(answers) > 100
+        assert {path: status for path, status in answers.items() if status != 405} == {}
+
     def test_websocket_routes_are_known(self):
         websockets = {
             effective.path
